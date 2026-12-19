@@ -11,7 +11,10 @@ import tempfile
 import threading
 import unittest
 
-import stream_detector as sd
+try:
+    from . import stream_detector as sd
+except ImportError:
+    import stream_detector as sd
 
 
 EXAMPLE_QUERY = (

@@ -16,23 +16,25 @@ Minimaler, performanter CLI- & Library-Sniffer für HLS- (`.m3u8`) und DASH- (`.
 
 ## CLI-Verwendung
 
+Aus dem `MaLoader`-Projektroot (oder direkt aus `tools/extractor` ohne das Präfix `tools/extractor/`):
+
 Einzelne URL (gibt pro Zeile die gefundene Stream-URL auf `stdout` aus):
 
 ```bash
-python stream_detector.py "https://example.com/video"
+python tools/extractor/stream_detector.py "https://example.com/video"
 ```
 
 Mehrere URLs aus einer Datei oder über `stdin`:
 
 ```bash
-python stream_detector.py -f urls.txt -c 6 -t 12
-type urls.txt | python stream_detector.py --ndjson
+python tools/extractor/stream_detector.py -f urls.txt -c 6 -t 12
+type urls.txt | python tools/extractor/stream_detector.py --ndjson
 ```
 
 JSON-Ausgabe oder alle gefundenen Manifeste sammeln:
 
 ```bash
-python stream_detector.py --json --all "https://example.com/video1" "https://example.com/video2"
+python tools/extractor/stream_detector.py --json --all "https://example.com/video1" "https://example.com/video2"
 ```
 
 Wichtige Optionen:
@@ -47,11 +49,13 @@ Wichtige Optionen:
 
 ## Einbindung in Python-Programme
 
+Aus dem `MaLoader`-Projektroot (bei direkter Nutzung aus `tools/extractor/` stattdessen `from stream_detector import ...`):
+
 Asynchron (empfohlen für viele URLs mit einem gemeinsamen Browser):
 
 ```python
 import asyncio
-from stream_detector import StreamDetector
+from tools.extractor import StreamDetector
 
 async def main() -> None:
     urls = [
@@ -68,7 +72,7 @@ asyncio.run(main())
 Synchron für Einzelaufrufe:
 
 ```python
-from stream_detector import detect_stream_sync
+from tools.extractor import detect_stream_sync
 
 res = detect_stream_sync("https://example.com/video")
 print(res.stream)
