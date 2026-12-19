@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AniWorld Übersicht</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-mark" aria-hidden="true">AW</div>
+        <div class="brand-text">
+          <h1>AniWorld Übersicht</h1>
+          <p class="subtitle">Reiner Katalog-Viewer für Staffeln, Episoden &amp; Dub/Sub-Verfügbarkeit</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="selection-jump-btn" class="btn btn-primary btn-sm hidden" type="button"></button>
+        <span id="base-url-pill" class="base-url-pill" title="Aktive Basis-URL">https://aniworld.to</span>
+        <div class="settings-wrapper">
+          <button id="settings-toggle" class="btn btn-secondary" type="button" aria-expanded="false" aria-controls="settings-popover">
+            Einstellungen
+          </button>
+          <div id="settings-popover" class="settings-popover hidden" role="dialog" aria-label="Einstellungen">
+            <div class="popover-field">
+              <label for="base-url-input">Basis-URL (z. B. Spiegeldomain)</label>
+              <input id="base-url-input" type="url" placeholder="https://aniworld.to" autocomplete="off">
+            </div>
+            <div class="popover-actions">
+              <button id="save-settings-btn" class="btn btn-primary btn-sm" type="button">Speichern</button>
+              <button id="reset-settings-btn" class="btn btn-ghost btn-sm" type="button">Standard</button>
+            </div>
+            <hr class="popover-divider">
+            <div class="popover-cache-row">
+              <button id="clear-cache-btn" class="btn btn-secondary btn-sm" type="button">Cache leeren</button>
+              <span id="cache-feedback" class="cache-feedback" aria-live="polite"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <nav class="main-tabs" role="tablist" aria-label="Ansicht wechseln">
+      <button
+        id="tab-catalog-btn"
+        class="main-tab active"
+        type="button"
+        role="tab"
+        aria-selected="true"
+        aria-controls="catalog-tab-panel"
+      >
+        Katalog
+      </button>
+      <button
+        id="tab-queue-btn"
+        class="main-tab"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="queue-tab-panel"
+      >
+        <span>Warteschlange</span>
+        <span id="queue-tab-badge" class="tab-badge">0</span>
+        <span id="queue-running-dot" class="running-dot hidden" aria-hidden="true"></span>
+      </button>
+    </nav>
+
+    <div id="catalog-tab-panel" role="tabpanel" aria-labelledby="tab-catalog-btn">
+    <section class="search-section" aria-label="Anime Suche">
+      <form id="search-form" class="search-form" autocomplete="off">
+        <div class="search-input-wrap">
+          <input
+            id="search-input"
+            type="search"
+            placeholder="Anime-Titel eintippen (z. B. Attack on Titan, Solo Leveling, Naruto)..."
+            aria-label="Anime-Titel suchen"
+            aria-autocomplete="list"
+            aria-controls="suggestions-list"
+            aria-expanded="false"
+          >
+          <ul id="suggestions-list" class="suggestions-list hidden" role="listbox"></ul>
+        </div>
+        <button id="search-submit" class="btn btn-primary" type="submit">Suchen</button>
+      </form>
+    </section>
+
+    <div id="status-banner" class="status-banner hidden" role="alert"></div>
+
+    <main id="main-content" class="main-content">
+      <section id="empty-state" class="card empty-state">
+        <h2>Willkommen bei der AniWorld Übersicht</h2>
+        <p>
+          Gib oben einen Anime-Namen ein, um sofort alle auf AniWorld verfügbaren Staffeln,
+          Filme, Episoden sowie <strong>GerDub</strong>, <strong>GerSub</strong> und <strong>EngSub</strong> anzuzeigen.
+        </p>
+        <p class="muted-note">
+          Hinweis: Dieses Tool liest ausschließlich Katalogdaten aus und lädt keine Streams oder Dateien herunter.
+        </p>
+      </section>
+
+      <section id="results-section" class="results-section hidden" aria-label="Suchergebnisse">
+        <div class="section-header">
+          <h2 id="results-heading">Suchergebnisse</h2>
+          <span id="results-meta" class="section-meta"></span>
+        </div>
+        <div id="results-list" class="results-list"></div>
+      </section>
+
+      <section id="detail-section" class="detail-section hidden" aria-label="Anime Details">
+        <div class="detail-nav-row">
+          <button id="back-to-results-btn" class="btn btn-ghost btn-sm hidden" type="button">
+            &larr; Zurück zu den Ergebnissen
+          </button>
+          <button id="refresh-series-btn" class="btn btn-secondary btn-sm" type="button">
+            Aktualisieren
+          </button>
+        </div>
+
+        <article class="card series-hero">
+          <div id="series-cover-wrap" class="series-cover-wrap">
+            <img id="series-cover" class="series-cover hidden" alt="Anime Cover">
+            <div id="series-cover-placeholder" class="series-cover-placeholder">Kein Cover</div>
+          </div>
+
+          <div class="series-info">
+            <div class="series-title-row">
+              <h2 id="series-title"></h2>
+              <a id="series-external-link" class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer">
+                Auf AniWorld öffnen &#8599;
+              </a>
+            </div>
+            <p id="series-alt-titles" class="series-alt-titles hidden"></p>
+            <div id="series-meta-badges" class="series-meta-badges"></div>
+            <div id="series-genres" class="series-genres"></div>
+            <p id="series-description" class="series-description"></p>
+          </div>
+        </article>
+
+        <section class="card availability-card">
+          <div class="availability-header">
+            <div>
+              <h3>Staffel- &amp; Sprach-Matrix</h3>
+              <p class="availability-hint">Zeigt verfügbare Episoden und Sprachen pro Staffel bzw. Filme.</p>
+            </div>
+            <div class="availability-actions">
+              <label class="anime-select-all" for="select-anime-checkbox">
+                <input id="select-anime-checkbox" class="select-checkbox" type="checkbox">
+                <span>Ganzen Anime auswählen</span>
+              </label>
+              <button id="scan-all-btn" class="btn btn-primary btn-sm" type="button">
+                Alle Staffeln prüfen
+              </button>
+            </div>
+          </div>
+
+          <div id="scan-progress-wrap" class="scan-progress-wrap hidden">
+            <div class="scan-progress-track">
+              <div id="scan-progress-fill" class="scan-progress-fill"></div>
+            </div>
+            <span id="scan-progress-text" class="scan-progress-text"></span>
+          </div>
+
+          <div id="availability-matrix" class="availability-matrix"></div>
+        </section>
+
+        <section class="card episodes-card">
+          <div class="season-tabs-bar" id="season-tabs" role="tablist" aria-label="Staffeln"></div>
+
+          <div class="episodes-toolbar">
+            <div id="language-filters" class="language-filters" aria-label="Nach Sprache filtern"></div>
+            <div class="episode-search-wrap">
+              <input
+                id="episode-filter-input"
+                type="search"
+                placeholder="Episode oder Titel filtern..."
+                aria-label="Episoden filtern"
+              >
+            </div>
+          </div>
+
+          <div id="season-summary" class="season-summary"></div>
+
+          <div id="episodes-loading" class="episodes-loading hidden">
+            <div class="shimmer-row"></div>
+            <div class="shimmer-row"></div>
+            <div class="shimmer-row"></div>
+          </div>
+
+          <div id="episodes-empty" class="episodes-empty hidden">
+            Keine Episoden für die aktuelle Auswahl gefunden.
+          </div>
+
+          <div class="episodes-table-wrap">
+            <table id="episodes-table" class="episodes-table">
+              <thead>
+                <tr>
+                  <th class="col-check">
+                    <input
+                      id="select-visible-checkbox"
+                      class="select-checkbox"
+                      type="checkbox"
+                      aria-label="Alle angezeigten Folgen auswählen"
+                      title="Alle angezeigten Folgen auswählen"
+                    >
+                  </th>
+                  <th class="col-num">#</th>
+                  <th class="col-title">Titel</th>
+                  <th class="col-langs">Verfügbare Dubs / Subs</th>
+                </tr>
+              </thead>
+              <tbody id="episodes-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section id="selection-section" class="card selection-section hidden" aria-label="Ausgewählte Folgen in der Warteschlange">
+        <div class="selection-header">
+          <div class="selection-title-wrap">
+            <h3>Ausgewählte Folgen</h3>
+            <span id="selection-meta" class="section-meta"></span>
+          </div>
+          <div class="selection-actions">
+            <button id="go-to-queue-btn" class="btn btn-primary btn-sm" type="button">Zur Warteschlange &rarr;</button>
+            <button id="clear-current-anime-btn" class="btn btn-secondary btn-sm hidden" type="button">Aktuellen Anime abwählen</button>
+            <button id="clear-selection-btn" class="btn btn-ghost btn-sm" type="button">Auswahl leeren</button>
+          </div>
+        </div>
+
+        <details class="selection-preview-details">
+          <summary id="selection-preview-summary">URLs anzeigen</summary>
+          <pre id="selection-url-preview" class="selection-url-preview"></pre>
+        </details>
+      </section>
+    </main>
+    </div>
+
+    <section
+      id="queue-tab-panel"
+      class="queue-tab-panel hidden"
+      role="tabpanel"
+      aria-labelledby="tab-queue-btn"
+    >
+      <div class="card queue-status-card">
+        <div class="queue-status-header">
+          <div class="queue-title-wrap">
+            <h2>Warteschlange</h2>
+            <span id="queue-status-pill" class="queue-status-pill">Bereit</span>
+          </div>
+          <div class="queue-controls">
+            <button id="queue-start-btn" class="btn btn-primary btn-sm" type="button">Starten</button>
+            <button id="queue-stop-btn" class="btn btn-secondary btn-sm hidden" type="button">Stoppen</button>
+            <button id="queue-retry-btn" class="btn btn-secondary btn-sm hidden" type="button">Fehler wiederholen</button>
+            <button id="queue-clear-done-btn" class="btn btn-secondary btn-sm" type="button">Erledigte entfernen</button>
+            <button id="queue-clear-all-btn" class="btn btn-ghost btn-sm" type="button">Warteschlange leeren</button>
+          </div>
+        </div>
+
+        <p class="queue-hint">
+          Ausgewählte Folgen werden streng nacheinander an <code>url_handler.handle_single_url</code> übergeben –
+          die nächste Folge startet erst, wenn die vorherige fertig ist.
+        </p>
+
+        <div class="queue-progress-block">
+          <div class="queue-progress-top">
+            <span id="queue-progress-label" class="queue-progress-label">0 / 0 verarbeitet</span>
+            <span id="queue-progress-percent" class="queue-progress-percent">0 %</span>
+          </div>
+          <div class="queue-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="queue-progressbar">
+            <div id="queue-progress-done" class="queue-progress-done"></div>
+            <div id="queue-progress-error" class="queue-progress-error"></div>
+          </div>
+          <div id="queue-counters" class="queue-counters"></div>
+        </div>
+
+        <div id="queue-current-banner" class="queue-current-banner hidden"></div>
+      </div>
+
+      <div class="card queue-list-card">
+        <div id="queue-empty-state" class="queue-empty-state">
+          <p>Die Warteschlange ist aktuell leer. Wähle im Reiter <strong>Katalog</strong> Folgen, Staffeln oder ganze Animes über die Kästchen aus.</p>
+          <button id="queue-go-catalog-btn" class="btn btn-secondary btn-sm" type="button">Zum Katalog</button>
+        </div>
+        <div id="queue-items-list" class="queue-items-list"></div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
