@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mkv-merger"
+version = "0.1.0"
+description = "Cross-platform, zero-dependency Python library to merge two MKV files keeping the highest quality video, audio, and subtitle tracks for the requested languages."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+mkv-merger = "mkv_merger.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["mkv_merger*"]
