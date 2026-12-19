@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from i18n import AppError, AppValueError, normalize_lang, t
 from tools.merger.mkv_merger import (
     MergeConfig,
     MkvMerger,
@@ -63,11 +64,15 @@ def merge_episode_variants(
     config: AppConfig,
     *,
     temp_dir: Path | None = None,
+    lang: str = "en",
     progress_callback: MergeProgressCallback | None = None,
 ) -> MergeSummary:
     """Move a single variant or losslessly merge 2+ variants into ``final_output_path``."""
     if not variants:
-        raise ValueError("Keine heruntergeladenen Varianten zum Zusammenführen vorhanden.")
+        raise AppValueError(
+            "errors.merger.no_variants",
+            "No downloaded variants available to merge.",
+        )
 
     final_path = Path(final_output_path)
     final_path.parent.mkdir(parents=True, exist_ok=True)
@@ -80,7 +85,7 @@ def merge_episode_variants(
                 final_path.unlink()
             shutil.move(str(source_path), str(final_path))
         if progress_callback is not None:
-            progress_callback(100.0, "Finalisiert")
+            progress_callback(100.0, t("merger.finalized", lang=lang))
         return MergeSummary(
             output_path=final_path,
             merged=False,
@@ -129,7 +134,13 @@ def merge_episode_variants(
                         overall = ((step_index - 1) + clamped / 100.0) / total_steps * 100.0
                         progress_callback(
                             overall,
-                            f"Merge-Schritt {step_index}/{total_steps} ({clamped:.0f} %)",
+                            t(
+                                "merger.step_progress",
+                                lang=lang,
+                                step=step_index,
+                                total=total_steps,
+                                percent=f"{clamped:.0f}",
+                            ),
                         )
 
                     return _on_step
@@ -168,24 +179,38 @@ def merge_episode_variants(
 def _resolve_existing_input(raw_path: str) -> Path:
     text = str(raw_path or "").strip()
     if not text:
-        raise ValueError("Eingabepfad darf nicht leer sein.")
+        raise AppValueError(
+            "errors.merger.empty_input_path",
+            "Input path must not be empty.",
+        )
     candidate = Path(text)
     if candidate.is_absolute():
         if candidate.is_file():
             return candidate.resolve()
-        raise ValueError(f"Eingabedatei nicht gefunden: {text}")
+        raise AppValueError(
+            "errors.merger.input_not_found",
+            f"Input file not found: {text}",
+            {"path": text},
+        )
     if candidate.is_file():
         return candidate.resolve()
     root_candidate = (PROJECT_ROOT / candidate).resolve()
     if root_candidate.is_file():
         return root_candidate
-    raise ValueError(f"Eingabedatei nicht gefunden: {text}")
+    raise AppValueError(
+        "errors.merger.input_not_found",
+        f"Input file not found: {text}",
+        {"path": text},
+    )
 
 
 def _resolve_output_path(raw_path: str) -> Path:
     text = str(raw_path or "").strip()
     if not text:
-        raise ValueError("Ausgabepfad darf nicht leer sein.")
+        raise AppValueError(
+            "errors.merger.empty_output_path",
+            "Output path must not be empty.",
+        )
     candidate = Path(text)
     if candidate.is_absolute():
         return candidate
@@ -195,7 +220,7 @@ def _resolve_output_path(raw_path: str) -> Path:
 def _format_subprocess_error(proc: subprocess.CompletedProcess[str]) -> str:
     raw = (proc.stderr or proc.stdout or "").strip()
     lines = [line.strip() for line in raw.splitlines() if line.strip()]
-    return lines[-1] if lines else "Unbekannter Fehler"
+    return lines[-1] if lines else "Unknown error"
 
 
 def _mux_mixed_tracks(
@@ -213,7 +238,12 @@ def _mux_mixed_tracks(
 
     if backend_name == "mkvmerge":
         if tool_paths.mkvmerge is None:
-            raise RuntimeError("mkvmerge ist nicht verfügbar.")
+            raise AppError(
+                "errors.merger.mkvmerge_missing",
+                "mkvmerge is not available.",
+                http_status=500,
+                error_type="merge_error",
+            )
         cmd: list[str] = [str(tool_paths.mkvmerge), "-o", str(tmp_path)]
         for entry in entries:
             media = entry["media"]
@@ -241,9 +271,13 @@ def _mux_mixed_tracks(
         )
         if completed.returncode not in (0, 1):
             tmp_path.unlink(missing_ok=True)
-            raise RuntimeError(
-                f"mkvmerge fehlgeschlagen (Exit-Code {completed.returncode}): "
-                f"{_format_subprocess_error(completed)}"
+            detail = _format_subprocess_error(completed)
+            raise AppError(
+                "errors.merger.mkvmerge_failed",
+                f"mkvmerge failed (exit code {completed.returncode}): {detail}",
+                {"code": completed.returncode, "detail": detail},
+                http_status=500,
+                error_type="merge_error",
             )
         if completed.returncode == 1 and completed.stdout:
             for line in completed.stdout.splitlines():
@@ -251,7 +285,12 @@ def _mux_mixed_tracks(
                     warnings.append(line.strip())
     elif backend_name == "ffmpeg":
         if tool_paths.ffmpeg is None:
-            raise RuntimeError("ffmpeg ist nicht verfügbar.")
+            raise AppError(
+                "errors.merger.ffmpeg_missing",
+                "FFmpeg is not available.",
+                http_status=500,
+                error_type="merge_error",
+            )
         cmd = [str(tool_paths.ffmpeg), "-hide_banner", "-loglevel", "error", "-y"]
         for entry in entries:
             cmd.extend(["-i", str(entry["path"])])
@@ -295,12 +334,22 @@ def _mux_mixed_tracks(
         )
         if completed.returncode != 0:
             tmp_path.unlink(missing_ok=True)
-            raise RuntimeError(
-                f"FFmpeg-Muxing fehlgeschlagen (Exit-Code {completed.returncode}): "
-                f"{_format_subprocess_error(completed)}"
+            detail = _format_subprocess_error(completed)
+            raise AppError(
+                "errors.merger.ffmpeg_failed",
+                f"FFmpeg muxing failed (exit code {completed.returncode}): {detail}",
+                {"code": completed.returncode, "detail": detail},
+                http_status=500,
+                error_type="merge_error",
             )
     else:
-        raise RuntimeError(f"Nicht unterstütztes Merger-Backend: {backend_name}")
+        raise AppError(
+            "errors.merger.unsupported_backend",
+            f"Unsupported merger backend: {backend_name}",
+            {"backend": backend_name},
+            http_status=500,
+            error_type="merge_error",
+        )
 
     os.replace(tmp_path, output_path)
     return warnings
@@ -312,8 +361,12 @@ def merge_manual_job(
 ) -> dict[str, Any]:
     """Execute a manual merge job dispatched by the UI's MKV-Merger tab."""
     if not isinstance(job, dict):
-        raise ValueError("Erwartet wird ein Merge-Job-Objekt.")
+        raise AppValueError(
+            "errors.merger.invalid_job",
+            "Expected a merge job object.",
+        )
 
+    ui_lang = normalize_lang(job.get("lang"))
     effective_cfg = (config or AppConfig()).with_ui_settings(job.get("settings"))
     if job.get("backend"):
         effective_cfg.merger_backend = str(job["backend"]).strip().lower()  # type: ignore[assignment]
@@ -323,11 +376,18 @@ def merge_manual_job(
 
     output_path = _resolve_output_path(str(job.get("output_path") or ""))
     if output_path.exists() and not overwrite:
-        raise ValueError(f"Ausgabedatei existiert bereits: {output_path}")
+        raise AppValueError(
+            "errors.merger.output_exists",
+            f"Output file already exists: {output_path}",
+            {"path": str(output_path)},
+        )
 
     raw_inputs = job.get("inputs")
     if not isinstance(raw_inputs, list) or not raw_inputs:
-        raise ValueError("Mindestens eine Eingabedatei erforderlich.")
+        raise AppValueError(
+            "errors.merger.no_inputs",
+            "At least one input file is required.",
+        )
 
     # Stably move entries marked default=True to the front so primary tracks win ordering.
     sorted_inputs = sorted(
@@ -409,6 +469,7 @@ def merge_manual_job(
                 output_path,
                 effective_cfg,
                 temp_dir=work_dir,
+                lang=ui_lang,
             )
             used_backend = summary.backend
             warnings = list(summary.warnings)
@@ -430,11 +491,14 @@ def merge_manual_job(
         if not effective_cfg.keep_temp_files and work_dir.exists():
             shutil.rmtree(work_dir, ignore_errors=True)
 
+    msg_params = {"backend": used_backend, "filename": output_path.name}
     return {
         "ok": True,
         "output_path": str(output_path),
         "backend": used_backend,
         "input_count": len(resolved_entries),
         "warnings": warnings,
-        "message": f"MKV erfolgreich erstellt ({used_backend}): {output_path.name}",
+        "message_key": "merger.created",
+        "message_params": msg_params,
+        "message": t("merger.created", lang=ui_lang, **msg_params),
     }

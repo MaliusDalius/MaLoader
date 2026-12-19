@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from i18n import AppError, AppValueError, t
 from tools.merger.mkv_merger.tools import find_tool
 
 from .config import DEFAULT_USER_AGENT, AppConfig
@@ -137,11 +138,11 @@ def _parse_positive_int(raw: Any) -> int | None:
     return val if val > 0 else None
 
 
-def extract_yt_dlp_progress(data: dict[str, Any]) -> tuple[float | None, str]:
+def extract_yt_dlp_progress(data: dict[str, Any], *, lang: str = "en") -> tuple[float | None, str]:
     """Extract ``(percent, detail_message)`` from a yt-dlp progress hook dict."""
     status = str(data.get("status") or "").lower()
     if status == "finished":
-        return 100.0, "Download abgeschlossen"
+        return 100.0, t("pipeline.msg.download_complete", lang=lang)
     if status != "downloading":
         return None, ""
 
@@ -228,7 +229,7 @@ class _ProgressThrottle:
 def _format_cmd_error(completed: subprocess.CompletedProcess[str]) -> str:
     raw = (completed.stderr or completed.stdout or "").strip()
     lines = [line.strip() for line in raw.splitlines() if line.strip()]
-    return lines[-1] if lines else "Unbekannter Fehler"
+    return lines[-1] if lines else "Unknown error"
 
 
 def remux_and_tag_mkv(
@@ -275,9 +276,13 @@ def remux_and_tag_mkv(
     )
     if completed.returncode != 0:
         tmp_path.unlink(missing_ok=True)
-        raise RuntimeError(
-            f"FFmpeg-Tagging fehlgeschlagen (Exit-Code {completed.returncode}): "
-            f"{_format_cmd_error(completed)}"
+        detail = _format_cmd_error(completed)
+        raise AppError(
+            "errors.downloader.tagging_failed",
+            f"FFmpeg tagging failed (exit code {completed.returncode}): {detail}",
+            {"code": completed.returncode, "detail": detail},
+            http_status=500,
+            error_type="download_error",
         )
 
     os.replace(tmp_path, output_path)
@@ -326,6 +331,7 @@ def _download_with_yt_dlp(
     ffmpeg_path: Path | None,
     concurrent_fragments: int,
     status: DownloaderStatus,
+    lang: str = "en",
     progress_callback: DownloadProgressCallback | None = None,
 ) -> Path:
     """Download using yt-dlp Python API (preferred) or CLI binary with live progress."""
@@ -344,7 +350,7 @@ def _download_with_yt_dlp(
         def _hook(data: dict[str, Any]) -> None:
             if not isinstance(data, dict):
                 return
-            pct, detail = extract_yt_dlp_progress(data)
+            pct, detail = extract_yt_dlp_progress(data, lang=lang)
             is_done = str(data.get("status") or "").lower() == "finished"
             throttle.emit(pct, detail, force=is_done)
 
@@ -368,13 +374,20 @@ def _download_with_yt_dlp(
                 if not filepath:
                     filepath = ydl.prepare_filename(info)
         if not filepath:
-            raise RuntimeError("yt-dlp lieferte keinen Ausgabepfad zurück.")
+            raise AppError(
+                "errors.downloader.no_output_path",
+                "yt-dlp did not return an output path.",
+                http_status=500,
+                error_type="download_error",
+            )
         return Path(filepath)
 
     if status.yt_dlp_cli is None:
-        raise RuntimeError(
-            "yt-dlp wurde nicht gefunden. Bitte installieren mit "
-            "'pip install yt-dlp' oder 'winget install yt-dlp.yt-dlp'."
+        raise AppError(
+            "errors.downloader.yt_dlp_missing",
+            "yt-dlp was not found. Install it with 'pip install yt-dlp' or 'winget install yt-dlp.yt-dlp'.",
+            http_status=500,
+            error_type="download_error",
         )
 
     cmd: list[str] = [
@@ -410,7 +423,13 @@ def _download_with_yt_dlp(
             bufsize=1,
         )
     except OSError as exc:
-        raise RuntimeError(f"yt-dlp konnte nicht gestartet werden: {exc}") from exc
+        raise AppError(
+            "errors.downloader.yt_dlp_start",
+            f"Failed to start yt-dlp: {exc}",
+            {"detail": str(exc)},
+            http_status=500,
+            error_type="download_error",
+        ) from exc
 
     collected: list[str] = []
     captured_filepath = ""
@@ -441,16 +460,28 @@ def _download_with_yt_dlp(
         proc.stdout.close()
 
     if returncode != 0:
-        err_detail = collected[-1] if collected else "Unbekannter Fehler"
-        raise RuntimeError(f"yt-dlp fehlgeschlagen (Exit-Code {returncode}): {err_detail}")
+        err_detail = collected[-1] if collected else "Unknown error"
+        raise AppError(
+            "errors.downloader.yt_dlp_failed",
+            f"yt-dlp failed (exit code {returncode}): {err_detail}",
+            {"code": returncode, "detail": err_detail},
+            http_status=500,
+            error_type="download_error",
+        )
 
+    done_msg = t("pipeline.msg.download_complete", lang=lang)
     if captured_filepath:
-        throttle.emit(100.0, "Download abgeschlossen", force=True)
+        throttle.emit(100.0, done_msg, force=True)
         return Path(captured_filepath)
     if fallback_lines:
-        throttle.emit(100.0, "Download abgeschlossen", force=True)
+        throttle.emit(100.0, done_msg, force=True)
         return Path(fallback_lines[-1])
-    raise RuntimeError("yt-dlp lieferte keinen Ausgabepfad auf stdout zurück.")
+    raise AppError(
+        "errors.downloader.no_output_path",
+        "yt-dlp did not return an output path.",
+        http_status=500,
+        error_type="download_error",
+    )
 
 
 def _download_with_ffmpeg(
@@ -462,6 +493,7 @@ def _download_with_ffmpeg(
     audio_language: str | None,
     audio_title: str | None,
     subtitle_language: str | None,
+    lang: str = "en",
     progress_callback: DownloadProgressCallback | None = None,
 ) -> Path:
     """Download an HLS/DASH/file stream directly into a tagged MKV via FFmpeg."""
@@ -510,7 +542,13 @@ def _download_with_ffmpeg(
             bufsize=1,
         )
     except OSError as exc:
-        raise RuntimeError(f"FFmpeg konnte nicht gestartet werden: {exc}") from exc
+        raise AppError(
+            "errors.downloader.ffmpeg_start",
+            f"Failed to start FFmpeg: {exc}",
+            {"detail": str(exc)},
+            http_status=500,
+            error_type="download_error",
+        ) from exc
 
     assert proc.stdout is not None
     try:
@@ -546,14 +584,20 @@ def _download_with_ffmpeg(
                         parts.append(last_speed)
                     throttle.emit(pct, " · ".join(parts))
                 elif progress_callback is not None and out_seconds > 0:
-                    parts = [f"{_format_elapsed(out_seconds)} geladen"]
+                    parts = [
+                        t(
+                            "pipeline.msg.elapsed_loaded",
+                            lang=lang,
+                            elapsed=_format_elapsed(out_seconds),
+                        )
+                    ]
                     if last_speed:
                         parts.append(last_speed)
                     throttle.emit(0.0, " · ".join(parts))
                 continue
 
             if stripped == "progress=end":
-                throttle.emit(100.0, "Download abgeschlossen", force=True)
+                throttle.emit(100.0, t("pipeline.msg.download_complete", lang=lang), force=True)
                 continue
 
             collected.append(stripped)
@@ -568,8 +612,14 @@ def _download_with_ffmpeg(
 
     if returncode != 0:
         tmp_path.unlink(missing_ok=True)
-        err_detail = collected[-1] if collected else "Unbekannter Fehler"
-        raise RuntimeError(f"FFmpeg-Download fehlgeschlagen (Exit-Code {returncode}): {err_detail}")
+        err_detail = collected[-1] if collected else "Unknown error"
+        raise AppError(
+            "errors.downloader.ffmpeg_failed",
+            f"FFmpeg download failed (exit code {returncode}): {err_detail}",
+            {"code": returncode, "detail": err_detail},
+            http_status=500,
+            error_type="download_error",
+        )
 
     os.replace(tmp_path, output_path)
     return output_path
@@ -584,11 +634,15 @@ def download_stream(
     audio_title: str | None = None,
     subtitle_language: str | None = None,
     config: AppConfig | None = None,
+    lang: str = "en",
     progress_callback: DownloadProgressCallback | None = None,
 ) -> Path:
     """Download ``stream_url`` into a language-tagged ``.mkv`` file."""
     if not isinstance(stream_url, str) or not stream_url.strip():
-        raise ValueError("Keine gültige Stream-URL übergeben.")
+        raise AppValueError(
+            "errors.downloader.invalid_url",
+            "No valid stream URL was provided.",
+        )
 
     cfg = config or AppConfig()
     cleaned_url = stream_url.strip()
@@ -604,16 +658,20 @@ def download_stream(
     use_yt_dlp = False
     if backend_pref == "yt-dlp":
         if not has_yt_dlp:
-            raise RuntimeError(
-                "Downloader-Backend 'yt-dlp' wurde angefordert, aber yt-dlp ist nicht installiert. "
-                "Bitte installieren mit 'pip install yt-dlp' oder 'winget install yt-dlp.yt-dlp'."
+            raise AppError(
+                "errors.downloader.yt_dlp_missing",
+                "yt-dlp was not found. Install it with 'pip install yt-dlp' or 'winget install yt-dlp.yt-dlp'.",
+                http_status=500,
+                error_type="download_error",
             )
         use_yt_dlp = True
     elif backend_pref == "ffmpeg":
         if status.ffmpeg_path is None:
-            raise RuntimeError(
-                "Downloader-Backend 'ffmpeg' wurde angefordert, aber FFmpeg wurde nicht gefunden. "
-                "Bitte installieren mit 'winget install Gyan.FFmpeg'."
+            raise AppError(
+                "errors.downloader.ffmpeg_missing",
+                "FFmpeg was not found. Install it with 'winget install Gyan.FFmpeg'.",
+                http_status=500,
+                error_type="download_error",
             )
         use_yt_dlp = False
     else:
@@ -622,10 +680,11 @@ def download_stream(
         elif status.ffmpeg_path is not None:
             use_yt_dlp = False
         else:
-            raise RuntimeError(
-                "Weder yt-dlp noch FFmpeg wurden gefunden. Bitte installiere yt-dlp "
-                "('pip install yt-dlp' oder 'winget install yt-dlp.yt-dlp') bzw. FFmpeg "
-                "('winget install Gyan.FFmpeg')."
+            raise AppError(
+                "errors.downloader.none_available",
+                "Neither yt-dlp nor FFmpeg was found. Install yt-dlp ('pip install yt-dlp') or FFmpeg ('winget install Gyan.FFmpeg').",
+                http_status=500,
+                error_type="download_error",
             )
 
     if use_yt_dlp:
@@ -645,12 +704,13 @@ def download_stream(
             ffmpeg_path=status.ffmpeg_path,
             concurrent_fragments=cfg.concurrent_fragments,
             status=status,
+            lang=lang,
             progress_callback=_scaled_yt_progress if progress_callback is not None else None,
         )
         try:
             if status.ffmpeg_path is not None:
                 if progress_callback is not None:
-                    progress_callback(96.0, "Remux & Sprach-Tagging...")
+                    progress_callback(96.0, t("pipeline.msg.remux_tagging", lang=lang))
                 tagged = _remux_and_tag_mkv(
                     raw_path,
                     target_path,
@@ -660,11 +720,11 @@ def download_stream(
                     subtitle_language=subtitle_language,
                 )
                 if progress_callback is not None:
-                    progress_callback(100.0, "Fertig")
+                    progress_callback(100.0, t("pipeline.msg.done_short", lang=lang))
                 return tagged
             os.replace(raw_path, target_path)
             if progress_callback is not None:
-                progress_callback(100.0, "Fertig")
+                progress_callback(100.0, t("pipeline.msg.done_short", lang=lang))
             return target_path
         finally:
             if raw_path.exists() and raw_path.resolve() != target_path.resolve():
@@ -679,8 +739,9 @@ def download_stream(
         audio_language=audio_language,
         audio_title=audio_title,
         subtitle_language=subtitle_language,
+        lang=lang,
         progress_callback=progress_callback,
     )
     if progress_callback is not None:
-        progress_callback(100.0, "Fertig")
+        progress_callback(100.0, t("pipeline.msg.done_short", lang=lang))
     return result

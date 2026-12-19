@@ -34,16 +34,16 @@ def run_host_integration(
     # 1. Optional preflight check at startup of your main program
     env = check_environment()
     if env.recommended_backend is None:
-        print("Es wurde weder MKVToolNix (mkvmerge) noch FFmpeg gefunden.")
+        print("Neither MKVToolNix (mkvmerge) nor FFmpeg was found.")
         print(env.install_hints)
         return 1
-    print(f"Aktives Backend: {env.recommended_backend} ({env.os_name})")
+    print(f"Active backend: {env.recommended_backend} ({env.os_name})")
 
     # 2. Configure the merger (accepts ISO 639-1, 639-2/B, 639-2/T, BCP-47, or names)
     config = MergeConfig(
         audio_languages=tuple(audio_languages),
-        subtitle_languages=None,  # None = gleiche Sprachen wie audio_languages
-        backend="auto",           # Bevorzugt mkvmerge, fällt automatisch auf ffmpeg zurück
+        subtitle_languages=None,  # None = same languages as audio_languages
+        backend="auto",           # Prefers mkvmerge, falls back to ffmpeg automatically
         include_forced_subtitles=True,
         include_sdh_subtitles=False,
         include_commentary=False,
@@ -63,7 +63,7 @@ def run_host_integration(
 
         # 4. Execute lossless merge with progress callback
         def on_progress(percent: float) -> None:
-            print(f"\rFortschritt: {percent:5.1f}%", end="", flush=True)
+            print(f"\rProgress: {percent:5.1f}%", end="", flush=True)
 
         result = merger.merge(
             file_a,
@@ -71,40 +71,40 @@ def run_host_integration(
             output_path,
             progress_callback=on_progress,
         )
-        print(f"\nFertig in {result.duration_seconds:.2f}s: {result.output_path}")
+        print(f"\nDone in {result.duration_seconds:.2f}s: {result.output_path}")
         if result.warnings:
-            print("Hinweise:")
+            print("Warnings:")
             for warning in result.warnings:
                 print(f"  - {warning}")
         return 0
 
     except ToolNotFoundError as exc:
-        print(f"Fehlendes System-Tool:\n{exc}", file=sys.stderr)
+        print(f"Missing system tool:\n{exc}", file=sys.stderr)
         return 1
     except NoMatchingTracksError as exc:
-        print(f"Keine passende Audiospur gefunden: {exc}", file=sys.stderr)
+        print(f"No matching audio track found: {exc}", file=sys.stderr)
         return 2
     except ValidationError as exc:
-        print(f"Eingabeprüfung fehlgeschlagen: {exc}", file=sys.stderr)
+        print(f"Input validation failed: {exc}", file=sys.stderr)
         return 3
     except MkvMergerError as exc:
-        print(f"Fehler beim Mergen: {exc}", file=sys.stderr)
+        print(f"Merge failed: {exc}", file=sys.stderr)
         return 4
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Beispiel-Integration für mkv_merger.")
-    parser.add_argument("file_a", type=Path, help="Erste MKV-Datei")
-    parser.add_argument("file_b", type=Path, help="Zweite MKV-Datei")
-    parser.add_argument("-o", "--output", type=Path, required=True, help="Ziel-MKV-Datei")
+    parser = argparse.ArgumentParser(description="Integration example for mkv_merger.")
+    parser.add_argument("file_a", type=Path, help="First MKV file")
+    parser.add_argument("file_b", type=Path, help="Second MKV file")
+    parser.add_argument("-o", "--output", type=Path, required=True, help="Target MKV file")
     parser.add_argument(
         "-a",
         "--audio-langs",
         nargs="+",
         default=["de", "en"],
-        help="Gewünschte Sprachen in Prioritätsreihenfolge",
+        help="Desired languages in priority order",
     )
-    parser.add_argument("--dry-run", action="store_true", help="Nur Plan anzeigen")
+    parser.add_argument("--dry-run", action="store_true", help="Show plan only")
     args = parser.parse_args()
     return run_host_integration(
         args.file_a,

@@ -16,6 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from i18n import AppError
 from src.config import PROJECT_ROOT as SRC_PROJECT_ROOT
 from src.config import AppConfig, build_episode_output_path, sanitize_filename
 from src.downloader import DownloaderStatus, download_stream, extract_yt_dlp_progress
@@ -112,7 +113,7 @@ class ConfigAndPathTests(unittest.TestCase):
         )
         self.assertEqual(
             path,
-            Path("/dl") / "Attack on Titan_ Final_" / "Staffel 1" / "Attack on Titan_ Final_ - S01E02 - That Day.mkv",
+            Path("/dl") / "Attack on Titan_ Final_" / "Season 1" / "Attack on Titan_ Final_ - S01E02 - That Day.mkv",
         )
 
         film_path = build_episode_output_path(
@@ -125,7 +126,7 @@ class ConfigAndPathTests(unittest.TestCase):
         )
         self.assertEqual(
             film_path,
-            Path("/dl") / "my-movie" / "Filme" / "my-movie - Film_01.mkv",
+            Path("/dl") / "my-movie" / "Movies" / "my-movie - Movie_01.mkv",
         )
 
         flat_cfg = AppConfig(download_dir=Path("/dl"), organize_folders=False)
@@ -525,7 +526,7 @@ class DownloaderTests(unittest.TestCase):
             self.assertTrue(any(abs(p - 47.5) < 0.01 for p, _ in events), events)
             self.assertTrue(any(abs(p - 95.0) < 0.01 for p, _ in events), events)
             self.assertTrue(any(p == 96.0 and "Remux" in d for p, d in events), events)
-            self.assertEqual(events[-1], (100.0, "Fertig"))
+            self.assertEqual(events[-1], (100.0, "Done"))
 
     def test_auto_falls_back_to_ffmpeg_and_errors_when_none_present(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -551,7 +552,7 @@ class DownloaderTests(unittest.TestCase):
                 ffmpeg_path=None,
             )
             with mock.patch("src.downloader.detect_downloader_status", return_value=none_status):
-                with self.assertRaises(RuntimeError):
+                with self.assertRaises(AppError):
                     download_stream("https://cdn.example.com/video.m3u8", out_file)
 
 
@@ -690,9 +691,9 @@ class RealEndToEndIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(snapshot)
             self.assertEqual(snapshot["done"], 1, snapshot)
             self.assertEqual(snapshot["error"], 0, snapshot)
-            self.assertIn("gemergt mit ffmpeg", snapshot["items"][0]["message"])
+            self.assertIn("merged with ffmpeg", snapshot["items"][0]["message"])
 
-            expected_out = download_dir / "Demo Show" / "Staffel 1" / "Demo Show - S01E01 - Auftakt.mkv"
+            expected_out = download_dir / "Demo Show" / "Season 1" / "Demo Show - S01E01 - Auftakt.mkv"
             self.assertTrue(expected_out.is_file(), f"Missing output file: {expected_out}")
 
             # Temp dir should be cleaned up
@@ -849,7 +850,7 @@ class UiSettingsAndStatusIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(snapshot)
             self.assertEqual(snapshot["done"], 1, snapshot)
             self.assertEqual(snapshot["error"], 0, snapshot)
-            self.assertNotIn("gemergt", snapshot["items"][0]["message"])
+            self.assertNotIn("merged", snapshot["items"][0]["message"])
 
             expected_flat = override_dir / "Demo Show - S01E01 - Einzeln.mkv"
             self.assertTrue(expected_flat.is_file(), f"Missing output file: {expected_flat}")
@@ -891,11 +892,11 @@ class UiSettingsAndStatusIntegrationTests(unittest.TestCase):
                 },
             )
 
-            def fake_extract(target_langs, by_lang, _cfg, progress_callback=None):
+            def fake_extract(target_langs, by_lang, _cfg, lang="en", progress_callback=None):
                 if progress_callback:
-                    progress_callback(0, 2, "Prüfe ger-dub (VOE)...")
-                    progress_callback(1, 2, "Stream gefunden: ger-dub (VOE)")
-                    progress_callback(2, 2, "Stream gefunden: ger-sub (Vidmoly)")
+                    progress_callback(0, 2, "Checking ger-dub (VOE)...")
+                    progress_callback(1, 2, "Stream found: ger-dub (VOE)")
+                    progress_callback(2, 2, "Stream found: ger-sub (Vidmoly)")
                 return ExtractionSummary(
                     streams=[
                         ExtractedStream("ger-dub", "VOE", "https://aniworld.to/redirect/1", str(dub_src), (str(dub_src),)),
@@ -925,7 +926,7 @@ class UiSettingsAndStatusIntegrationTests(unittest.TestCase):
 
             self.assertTrue(res["ok"], res)
             stages = {st for _, _, st in reports if st}
-            self.assertTrue({"Auflösen", "Extrahieren", "Download", "Merge"}.issubset(stages), stages)
+            self.assertTrue({"Resolving", "Extracting", "Downloading", "Merging"}.issubset(stages), stages)
             pcts = [float(p) for p, _, _ in reports if p is not None]
             self.assertTrue(pcts, "Expected numeric progress updates")
             self.assertEqual(pcts, sorted(pcts), f"Progress went backwards: {pcts}")

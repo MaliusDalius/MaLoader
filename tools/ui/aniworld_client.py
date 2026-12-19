@@ -2,13 +2,21 @@ from __future__ import annotations
 
 import html
 import re
+import sys
 import threading
 import time
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import requests
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+
+from i18n import AppError, AppValueError
 
 DEFAULT_BASE_URL = "https://aniworld.to"
 DEFAULT_TIMEOUT: tuple[int, int] = (8, 15)
@@ -22,12 +30,12 @@ _MODERN_CAT_RE = re.compile(r"^/anime/([a-zA-Z0-9._-]+)/?$")
 _LEGACY_CAT_RE = re.compile(r"^/anime/stream/([a-zA-Z0-9._-]+)/?$")
 
 _LANG_PRESETS: dict[str, tuple[str, str, str | None, str]] = {
-    "ger-dub": ("GerDub", "Deutsch", None, "dub"),
-    "ger-sub": ("GerSub", "Japanisch", "Deutsch", "sub"),
-    "eng-sub": ("EngSub", "Japanisch", "Englisch", "sub"),
-    "eng-dub": ("EngDub", "Englisch", None, "dub"),
-    "eng-ger-sub": ("Eng/GerSub", "Englisch", "Deutsch", "sub"),
-    "jap-dub": ("JapDub", "Japanisch", None, "dub"),
+    "ger-dub": ("GerDub", "German", None, "dub"),
+    "ger-sub": ("GerSub", "Japanese", "German", "sub"),
+    "eng-sub": ("EngSub", "Japanese", "English", "sub"),
+    "eng-dub": ("EngDub", "English", None, "dub"),
+    "eng-ger-sub": ("Eng/GerSub", "English", "German", "sub"),
+    "jap-dub": ("JapDub", "Japanese", None, "dub"),
 }
 _LANG_ORDER = {code: idx for idx, code in enumerate(_LANG_PRESETS)}
 
@@ -59,20 +67,47 @@ _CHALLENGE_MARKERS = (
 )
 
 
-class AniworldError(Exception):
-    pass
+class AniworldError(AppError):
+    """Base structured error for AniWorld client operations."""
+
+    default_code = "errors.aniworld.network"
+    default_http_status = 502
+    default_error_type = "network_error"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str | None = None,
+        params: dict[str, Any] | None = None,
+        http_status: int | None = None,
+        error_type: str | None = None,
+    ) -> None:
+        super().__init__(
+            code or self.default_code,
+            message,
+            params,
+            http_status=self.default_http_status if http_status is None else http_status,
+            error_type=error_type or self.default_error_type,
+        )
 
 
 class AniworldBlockedError(AniworldError):
-    pass
+    default_code = "errors.aniworld.blocked"
+    default_http_status = 503
+    default_error_type = "blocked"
 
 
 class AniworldNotFoundError(AniworldError):
-    pass
+    default_code = "errors.aniworld.not_found"
+    default_http_status = 404
+    default_error_type = "not_found"
 
 
 class AniworldNetworkError(AniworldError):
-    pass
+    default_code = "errors.aniworld.network"
+    default_http_status = 502
+    default_error_type = "network_error"
 
 
 def _lang(code: str) -> dict[str, Any]:
@@ -94,16 +129,25 @@ def normalize_base_url(base_url: str | None) -> str:
         return DEFAULT_BASE_URL
     parsed = urlparse(base_url.strip())
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError("Ungültige Basis-URL. Erwartet wird eine http:// oder https:// URL.")
+        raise AppValueError(
+            "errors.validation.invalid_base_url",
+            "Invalid base URL. Expected an http:// or https:// URL.",
+        )
     if parsed.username or parsed.password:
-        raise ValueError("Basis-URL darf keine Zugangsdaten enthalten.")
+        raise AppValueError(
+            "errors.validation.base_url_credentials",
+            "Base URL must not contain credentials.",
+        )
     return f"{parsed.scheme}://{parsed.netloc}{parsed.path.rstrip('/')}"
 
 
 def validate_slug(slug: str) -> str:
     cleaned = (slug or "").strip()
     if not cleaned or not _SLUG_RE.fullmatch(cleaned) or cleaned in {".", "..", "stream"}:
-        raise ValueError("Ungültiger Anime-Slug.")
+        raise AppValueError(
+            "errors.validation.invalid_slug",
+            "Invalid anime slug.",
+        )
     return cleaned
 
 
@@ -111,7 +155,10 @@ def validate_season_key(season_key: str) -> str:
     cleaned = (season_key or "").strip().lower()
     if cleaned == "filme" or _SEASON_NUM_RE.fullmatch(cleaned):
         return cleaned
-    raise ValueError("Ungültige Staffel-Angabe (erwartet Nummer oder 'filme').")
+    raise AppValueError(
+        "errors.validation.invalid_season_key",
+        "Invalid season identifier (expected a number or 'filme').",
+    )
 
 
 def validate_cover_path(path: str) -> str:
@@ -124,19 +171,34 @@ def validate_cover_path(path: str) -> str:
         or "//" in cleaned
         or any(ch.isspace() for ch in cleaned)
     ):
-        raise ValueError("Ungültiger Cover-Pfad.")
+        raise AppValueError(
+            "errors.validation.invalid_cover_path",
+            "Invalid cover path.",
+        )
     parsed = urlparse(cleaned)
     if parsed.scheme or parsed.netloc:
-        raise ValueError("Cover-Pfad muss relativ sein.")
+        raise AppValueError(
+            "errors.validation.cover_must_be_relative",
+            "Cover path must be relative.",
+        )
     if parsed.path.startswith("/media/images/"):
         if parsed.query and not _MEDIA_QUERY_RE.fullmatch(parsed.query):
-            raise ValueError("Ungültiger Cover-Query-Parameter.")
+            raise AppValueError(
+                "errors.validation.invalid_cover_query",
+                "Invalid cover query parameter.",
+            )
         return f"{parsed.path}?{parsed.query}" if parsed.query else parsed.path
     if parsed.path.startswith("/public/"):
         if parsed.query:
-            raise ValueError("Ungültiger Cover-Query-Parameter.")
+            raise AppValueError(
+                "errors.validation.invalid_cover_query",
+                "Invalid cover query parameter.",
+            )
         return parsed.path
-    raise ValueError("Cover-Pfad muss mit /media/images/ oder /public/ beginnen.")
+    raise AppValueError(
+        "errors.validation.cover_invalid_prefix",
+        "Cover path must start with /media/images/ or /public/.",
+    )
 
 
 class TTLCache:
@@ -217,7 +279,7 @@ def normalize_lang_chip(flag_id: str = "", title: str = "", mode: str = "") -> d
     suffix = "Dub" if is_dub else ("Sub" if is_sub else "")
     label = f"{base}{suffix}" if suffix and suffix.lower() not in base.lower() else base
     code = re.sub(r"[^a-z0-9]+", "-", f"{flag or base}-{mode_l}".lower()).strip("-") or "unknown"
-    return {"code": code, "label": label, "audio": "Japanisch" if is_sub else base, "sub": base if is_sub else None, "category": "sub" if is_sub else "dub"}
+    return {"code": code, "label": label, "audio": "Japanese" if is_sub else base, "sub": base if is_sub else None, "category": "sub" if is_sub else "dub"}
 
 
 def normalize_language(src: str = "", title: str = "", alt: str = "", lang_key: str = "") -> dict[str, Any] | None:
@@ -334,7 +396,7 @@ def parse_suggest_json(payload: Any, base_url: str) -> list[dict[str, Any]]:
                 pass
         results.append(_summary(
             base, slug, strip_html(str(entry.get("name") or entry.get("title") or "")), is_legacy,
-            description=f"Erscheinungsjahr: {year}" if year else "", year=year, cover_path=cover_path,
+            description=f"Release year: {year}" if year else "", year=year, cover_path=cover_path,
         ))
     return results
 
@@ -590,7 +652,7 @@ class _EpisodesTableParser(HTMLParser):
         elif not title_de and full:
             title_de = full
         if not title_de:
-            title_de = f"Film {ep_num}" if self.season_key in {"filme", "0"} else f"Folge {ep_num}"
+            title_de = f"Movie {ep_num}" if self.season_key in {"filme", "0"} else f"Episode {ep_num}"
         if title_en and title_en.lower() == title_de.lower():
             title_en = ""
 
@@ -636,7 +698,7 @@ def parse_episodes_html(html_text: str, slug: str, season_key: str, base_url: st
 
     return {
         "season": valid_season,
-        "label": "Filme" if valid_season in {"filme", "0"} else f"Staffel {valid_season}",
+        "label": "Movies" if valid_season in {"filme", "0"} else f"Season {valid_season}",
         "episode_count": len(episodes),
         "language_counts": lang_counts,
         "episodes": episodes,
@@ -867,7 +929,14 @@ def parse_series_html(html_text: str, slug: str, base_url: str) -> dict[str, Any
     rating = None
     if p.rating_label:
         m = re.search(r"(\d+\s*%)\s*von\s*([\d.]+)\s*Bewertungen", p.rating_label, re.IGNORECASE)
-        rating = {"label": f"{m.group(1)} ({m.group(2)} Bewertungen)" if m else p.rating_label}
+        if m:
+            rating = {
+                "percent": m.group(1),
+                "count": m.group(2),
+                "label": f"{m.group(1)} ({m.group(2)} ratings)",
+            }
+        else:
+            rating = {"label": p.rating_label}
     elif p.rating_value is not None:
         rating = {"value": p.rating_value, "count": p.rating_count}
 
@@ -1197,23 +1266,44 @@ class AniworldClient:
         try:
             response = self._session.request(method, url, timeout=self.timeout, **kwargs)
         except requests.RequestException as exc:
-            raise AniworldNetworkError(f"Verbindung zu {urlparse(url).netloc} fehlgeschlagen: {exc}") from exc
+            raise AniworldNetworkError(
+                f"Connection to {urlparse(url).netloc} failed: {exc}",
+                code="errors.aniworld.network",
+                params={"host": urlparse(url).netloc, "detail": str(exc)},
+            ) from exc
         body = response.text if isinstance(response.text, str) else ""
         if detect_challenge(response.status_code, body):
-            raise AniworldBlockedError("Bot- oder CAPTCHA-Schutz erkannt (z. B. Cloudflare). Dieses Tool umgeht keinen Schutz.")
+            raise AniworldBlockedError(
+                "Bot or CAPTCHA protection detected (e.g. Cloudflare). This tool does not bypass protections.",
+                code="errors.aniworld.blocked",
+            )
         if response.status_code == 404:
-            raise AniworldNotFoundError("Der angeforderte Eintrag wurde auf AniWorld nicht gefunden (404).")
+            raise AniworldNotFoundError(
+                "The requested entry was not found on AniWorld (404).",
+                code="errors.aniworld.not_found",
+            )
         if response.status_code >= 400:
-            raise AniworldNetworkError(f"AniWorld antwortete mit HTTP-Status {response.status_code}.")
+            raise AniworldNetworkError(
+                f"AniWorld responded with HTTP status {response.status_code}.",
+                code="errors.aniworld.http_status",
+                params={"status": response.status_code},
+            )
         return response
 
-    def _fetch_first(self, urls: list[str], referer: str, not_found_msg: str) -> requests.Response:
+    def _fetch_first(
+        self,
+        urls: list[str],
+        referer: str,
+        not_found_msg: str,
+        *,
+        not_found_code: str = "errors.aniworld.not_found",
+    ) -> requests.Response:
         for url in urls:
             try:
                 return self._request("GET", url, headers={"Referer": referer})
             except AniworldNotFoundError:
                 continue
-        raise AniworldNotFoundError(not_found_msg)
+        raise AniworldNotFoundError(not_found_msg, code=not_found_code)
 
     def get_catalog(self, base_url: str | None = None, refresh: bool = False) -> list[dict[str, Any]]:
         base = self._resolve_base(base_url)
@@ -1232,7 +1322,10 @@ class AniworldClient:
     ) -> dict[str, Any]:
         cat = (category or "popular").strip().lower()
         if cat not in {"popular", "new", "all"}:
-            raise ValueError("Ungültige Kategorie (erwartet: popular, new oder all).")
+            raise AppValueError(
+                "errors.validation.invalid_category",
+                "Invalid category (expected: popular, new, or all).",
+            )
         base = self._resolve_base(base_url)
         key = ("browse", base, cat)
         if not refresh and (cached := self._cache.get(key)) is not None:
@@ -1276,7 +1369,10 @@ class AniworldClient:
                 except AniworldBlockedError:
                     raise
                 except AniworldError:
-                    raise last_error or AniworldNetworkError("Katalog konnte nicht geladen werden.")
+                    raise last_error or AniworldNetworkError(
+                        "Failed to load catalog.",
+                        code="errors.aniworld.catalog_failed",
+                    )
 
         payload = {
             "category": cat,
@@ -1291,7 +1387,10 @@ class AniworldClient:
     def search(self, query: str, base_url: str | None = None, refresh: bool = False) -> dict[str, Any]:
         cleaned = (query or "").strip()
         if not cleaned:
-            raise ValueError("Bitte gib einen Suchbegriff ein.")
+            raise AppValueError(
+                "errors.validation.empty_query",
+                "Please enter a search query.",
+            )
         base = self._resolve_base(base_url)
         key = ("search", base, cleaned.lower())
         if not refresh and (cached := self._cache.get(key)) is not None:
@@ -1330,7 +1429,10 @@ class AniworldClient:
             except AniworldBlockedError:
                 raise
             except AniworldError:
-                raise last_error or AniworldNetworkError("Suche fehlgeschlagen.")
+                raise last_error or AniworldNetworkError(
+                    "Search failed.",
+                    code="errors.aniworld.search_failed",
+                )
 
         payload = {"query": cleaned, "base_url": base, "source": source, "count": len(results), "results": results}
         self._cache.set(key, payload, self.SEARCH_TTL)
@@ -1343,7 +1445,9 @@ class AniworldClient:
             return cached
         resp = self._fetch_first(
             [urljoin(f"{base}/", rel) for rel in (f"anime/{valid_slug}", f"anime/stream/{valid_slug}")],
-            f"{base}/", "Der angeforderte Eintrag wurde auf AniWorld nicht gefunden (404).",
+            f"{base}/",
+            "The requested entry was not found on AniWorld (404).",
+            not_found_code="errors.aniworld.not_found",
         )
         series = parse_series_html(resp.text, valid_slug, base)
         self._cache.set(key, series, self.SERIES_TTL)
@@ -1360,7 +1464,12 @@ class AniworldClient:
             "0": [f"{base}/anime/{valid_slug}/staffel-0", f"{base}/anime/stream/{valid_slug}/filme"],
             "filme": [f"{base}/anime/{valid_slug}/staffel-0", f"{base}/anime/{valid_slug}/filme", f"{base}/anime/stream/{valid_slug}/filme"],
         }.get(valid_season, [f"{base}/anime/{valid_slug}/staffel-{valid_season}", f"{base}/anime/stream/{valid_slug}/staffel-{valid_season}"])
-        resp = self._fetch_first(candidates, f"{base}/anime/{valid_slug}", "Die angeforderte Staffel wurde auf AniWorld nicht gefunden (404).")
+        resp = self._fetch_first(
+            candidates,
+            f"{base}/anime/{valid_slug}",
+            "The requested season was not found on AniWorld (404).",
+            not_found_code="errors.aniworld.season_not_found",
+        )
         data = parse_episodes_html(resp.text, valid_slug, valid_season, base)
         self._cache.set(key, data, self.SEASON_TTL)
         return data
@@ -1373,7 +1482,10 @@ class AniworldClient:
         resp = self._request("GET", f"{base}{valid_path}", headers={"Referer": f"{base}/"})
         ctype = resp.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
         if not ctype.startswith("image/"):
-            raise AniworldNotFoundError("Cover-Datei ist kein gültiges Bild.")
+            raise AniworldNotFoundError(
+                "Cover file is not a valid image.",
+                code="errors.aniworld.invalid_cover",
+            )
         result = (resp.content, ctype)
         self._cache.set(key, result, self.COVER_TTL)
         return result

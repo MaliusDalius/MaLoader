@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,23 +8,23 @@
 </head>
 <body>
   <div class="app-layout">
-    <aside class="sidebar" aria-label="Hauptnavigation">
+    <aside class="sidebar" aria-label="Main navigation" data-i18n-aria-label="nav.aria_main">
       <div class="sidebar-brand">
         <svg class="brand-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 3v12"/>
           <path d="m7 10 5 5 5-5"/>
           <path d="M5 20h14"/>
         </svg>
-        <h1 class="brand-name">MaLoader</h1>
+        <h1 class="brand-name" data-i18n="nav.brand">MaLoader</h1>
       </div>
 
-      <nav class="sidebar-nav" role="tablist" aria-label="Bereiche">
+      <nav class="sidebar-nav" role="tablist" aria-label="Sections" data-i18n-aria-label="nav.aria_sections">
         <button id="tab-catalog-btn" class="nav-item active" type="button" role="tab" aria-selected="true" aria-controls="catalog-tab-panel">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
             <circle cx="11" cy="11" r="7"/>
             <path d="m20 20-3.5-3.5"/>
           </svg>
-          <span>Katalog</span>
+          <span data-i18n="nav.catalog">Catalog</span>
         </button>
 
         <button id="tab-queue-btn" class="nav-item" type="button" role="tab" aria-selected="false" aria-controls="queue-tab-panel">
@@ -34,7 +34,7 @@
             <circle cx="3.5" cy="12" r="1"/>
             <circle cx="3.5" cy="18" r="1"/>
           </svg>
-          <span>Warteschlange</span>
+          <span data-i18n="nav.queue">Queue</span>
           <span id="queue-tab-badge" class="nav-badge">0</span>
           <span id="queue-running-dot" class="running-dot hidden" aria-hidden="true"></span>
         </button>
@@ -46,7 +46,7 @@
             <path d="m17 11 3 3-3 3"/>
             <path d="M4 20h16"/>
           </svg>
-          <span>MKV-Merger</span>
+          <span data-i18n="nav.merger">MKV Merger</span>
         </button>
 
         <button id="tab-settings-btn" class="nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-tab-panel">
@@ -54,18 +54,25 @@
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
           </svg>
-          <span>Einstellungen</span>
-          <span id="settings-dirty-dot" class="dirty-dot hidden" aria-hidden="true" title="Ungespeicherte Änderungen"></span>
+          <span data-i18n="nav.settings">Settings</span>
+          <span id="settings-dirty-dot" class="dirty-dot hidden" aria-hidden="true" title="Unsaved changes" data-i18n-title="nav.unsaved_changes"></span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
         <button id="selection-jump-btn" class="btn btn-primary btn-sm sidebar-cta hidden" type="button"></button>
         <div class="sidebar-meta">
-          <span class="sidebar-meta-label">Quelle</span>
-          <span id="base-url-pill" class="source-pill" title="Aktive Quelle">https://aniworld.to</span>
+          <span class="sidebar-meta-label" data-i18n="nav.language">Language</span>
+          <div class="lang-switcher" role="group" aria-label="Language" data-i18n-aria-label="nav.language">
+            <button id="lang-btn-en" class="lang-switcher-btn active" type="button" data-lang="en">EN</button>
+            <button id="lang-btn-de" class="lang-switcher-btn" type="button" data-lang="de">DE</button>
+          </div>
         </div>
-        <button id="settings-toggle" class="btn btn-ghost btn-sm sidebar-settings-btn" type="button">Einstellungen öffnen</button>
+        <div class="sidebar-meta">
+          <span class="sidebar-meta-label" data-i18n="nav.source">Source</span>
+          <span id="base-url-pill" class="source-pill" title="Active source" data-i18n-title="nav.active_source">https://aniworld.to</span>
+        </div>
+        <button id="settings-toggle" class="btn btn-ghost btn-sm sidebar-settings-btn" type="button" data-i18n="nav.open_settings">Open settings</button>
       </div>
     </aside>
 
@@ -77,67 +84,69 @@
               <input
                 id="search-input"
                 type="search"
-                placeholder="Titel suchen..."
-                aria-label="Titel suchen"
+                placeholder="Search titles..."
+                data-i18n-placeholder="catalog.search_placeholder"
+                aria-label="Search titles"
+                data-i18n-aria-label="catalog.search_aria"
                 aria-autocomplete="list"
                 aria-controls="suggestions-list"
                 aria-expanded="false"
               >
               <ul id="suggestions-list" class="suggestions-list hidden" role="listbox"></ul>
             </div>
-            <button id="search-submit" class="btn btn-primary" type="submit">Suchen</button>
+            <button id="search-submit" class="btn btn-primary" type="submit" data-i18n="common.search">Search</button>
           </form>
         </header>
 
         <main id="main-content" class="view-body">
           <div id="status-banner" class="banner hidden" role="alert"></div>
 
-          <section id="browse-section" class="browse-section" aria-label="Katalog">
+          <section id="browse-section" class="browse-section" aria-label="Catalog" data-i18n-aria-label="catalog.aria_catalog">
             <div class="browse-toolbar">
-              <div class="sub-tabs sub-tabs-inline" role="tablist" aria-label="Kategorie">
-                <button id="browse-tab-popular" class="season-tab active" type="button" role="tab" aria-selected="true">Beliebt</button>
-                <button id="browse-tab-new" class="season-tab" type="button" role="tab" aria-selected="false">Neu</button>
-                <button id="browse-tab-all" class="season-tab" type="button" role="tab" aria-selected="false">A–Z</button>
+              <div class="sub-tabs sub-tabs-inline" role="tablist" aria-label="Category" data-i18n-aria-label="catalog.aria_category">
+                <button id="browse-tab-popular" class="season-tab active" type="button" role="tab" aria-selected="true" data-i18n="catalog.popular">Popular</button>
+                <button id="browse-tab-new" class="season-tab" type="button" role="tab" aria-selected="false" data-i18n="catalog.new">New</button>
+                <button id="browse-tab-all" class="season-tab" type="button" role="tab" aria-selected="false" data-i18n="catalog.all">A–Z</button>
               </div>
               <div class="btn-group">
                 <span id="browse-meta" class="muted small"></span>
-                <button id="browse-refresh-btn" class="btn btn-secondary btn-sm" type="button">Aktualisieren</button>
+                <button id="browse-refresh-btn" class="btn btn-secondary btn-sm" type="button" data-i18n="common.refresh">Refresh</button>
               </div>
             </div>
             <div id="browse-loading" class="poster-grid hidden"></div>
             <div id="browse-grid" class="poster-grid"></div>
             <div id="browse-load-more-wrap" class="browse-more hidden">
-              <button id="browse-load-more-btn" class="btn btn-secondary btn-sm" type="button">Mehr laden</button>
+              <button id="browse-load-more-btn" class="btn btn-secondary btn-sm" type="button" data-i18n="catalog.load_more">Load more</button>
             </div>
           </section>
 
-          <section id="results-section" class="results-section hidden" aria-label="Suchergebnisse">
+          <section id="results-section" class="results-section hidden" aria-label="Search results" data-i18n-aria-label="catalog.aria_results">
             <div class="section-head">
               <div class="topbar-title-group">
-                <button id="results-back-browse-btn" class="btn btn-ghost btn-sm" type="button">&larr; Katalog</button>
-                <h2 id="results-heading">Suchergebnisse</h2>
+                <button id="results-back-browse-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="catalog.back_catalog">&larr; Catalog</button>
+                <h2 id="results-heading" data-i18n="catalog.results_title">Search results</h2>
               </div>
               <span id="results-meta" class="muted"></span>
             </div>
             <div id="results-list" class="poster-grid"></div>
           </section>
 
-          <section id="detail-section" class="detail-section hidden" aria-label="Details">
+          <section id="detail-section" class="detail-section hidden" aria-label="Details" data-i18n-aria-label="series.aria_details">
             <div class="detail-toolbar">
-              <button id="back-to-results-btn" class="btn btn-ghost btn-sm hidden" type="button">&larr; Ergebnisse</button>
-              <button id="refresh-series-btn" class="btn btn-secondary btn-sm" type="button">Aktualisieren</button>
+              <button id="back-to-results-btn" class="btn btn-ghost btn-sm hidden" type="button" data-i18n="catalog.back_results">&larr; Results</button>
+              <button id="refresh-series-btn" class="btn btn-secondary btn-sm" type="button" data-i18n="common.refresh">Refresh</button>
             </div>
 
             <article class="panel series-hero">
               <div id="series-cover-wrap" class="series-cover-wrap">
-                <img id="series-cover" class="series-cover hidden" alt="Cover">
-                <div id="series-cover-placeholder" class="series-cover-placeholder">Kein Cover</div>
+                <img id="series-cover" class="series-cover hidden" alt="Cover" data-i18n-aria-label="series.cover_alt">
+                <div id="series-cover-placeholder" class="series-cover-placeholder" data-i18n="series.no_cover">No cover</div>
               </div>
 
               <div class="series-info">
                 <div class="series-title-row">
                   <h2 id="series-title"></h2>
-                  <a id="series-external-link" class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer">Quelle öffnen &#8599;</a>
+                  <a id="series-external-link" class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" data-i18n="series.open_source">Open source &#8599;</a>
                 </div>
                 <p id="series-alt-titles" class="series-alt-titles hidden"></p>
                 <div id="series-meta-badges" class="chip-row"></div>
@@ -149,13 +158,13 @@
             <div class="detail-split">
               <section class="panel seasons-panel">
                 <div class="panel-head">
-                  <h3>Staffeln</h3>
-                  <button id="scan-all-btn" class="btn btn-secondary btn-sm" type="button">Alle laden</button>
+                  <h3 data-i18n="series.seasons">Seasons</h3>
+                  <button id="scan-all-btn" class="btn btn-secondary btn-sm" type="button" data-i18n="series.load_all">Load all</button>
                 </div>
 
                 <label class="inline-check" for="select-anime-checkbox">
                   <input id="select-anime-checkbox" class="check-input" type="checkbox">
-                  <span>Alles auswählen</span>
+                  <span data-i18n="series.select_all">Select all</span>
                 </label>
 
                 <div id="scan-progress-wrap" class="scan-progress hidden">
@@ -169,11 +178,11 @@
               </section>
 
               <section class="panel episodes-panel">
-                <div id="season-tabs" class="sub-tabs" role="tablist" aria-label="Staffeln"></div>
+                <div id="season-tabs" class="sub-tabs" role="tablist" aria-label="Seasons" data-i18n-aria-label="series.seasons"></div>
 
                 <div class="episodes-toolbar">
-                  <div id="language-filters" class="filter-row" aria-label="Sprachfilter"></div>
-                  <input id="episode-filter-input" class="input input-sm episode-filter" type="search" placeholder="Episode filtern..." aria-label="Episoden filtern">
+                  <div id="language-filters" class="filter-row" aria-label="Language filter" data-i18n-aria-label="series.lang_filter_aria"></div>
+                  <input id="episode-filter-input" class="input input-sm episode-filter" type="search" placeholder="Filter episodes..." data-i18n-placeholder="series.episode_filter_placeholder" aria-label="Filter episodes" data-i18n-aria-label="series.episode_filter_aria">
                 </div>
 
                 <div id="season-summary" class="season-summary"></div>
@@ -184,18 +193,18 @@
                   <div class="skeleton-row"></div>
                 </div>
 
-                <div id="episodes-empty" class="panel-empty hidden">Keine Episoden für die aktuelle Auswahl gefunden.</div>
+                <div id="episodes-empty" class="panel-empty hidden" data-i18n="series.no_episodes">No episodes found for the current selection.</div>
 
                 <div class="table-wrap">
                   <table id="episodes-table" class="data-table">
                     <thead>
                       <tr>
                         <th class="col-check">
-                          <input id="select-visible-checkbox" class="check-input" type="checkbox" aria-label="Alle angezeigten Einträge auswählen">
+                          <input id="select-visible-checkbox" class="check-input" type="checkbox" aria-label="Select all displayed entries" data-i18n-aria-label="series.select_visible_aria">
                         </th>
                         <th class="col-num">#</th>
-                        <th>Titel</th>
-                        <th class="col-langs">Sprachen</th>
+                        <th data-i18n="series.col_title">Title</th>
+                        <th class="col-langs" data-i18n="series.col_languages">Languages</th>
                       </tr>
                     </thead>
                     <tbody id="episodes-tbody"></tbody>
@@ -205,20 +214,20 @@
             </div>
           </section>
 
-          <section id="selection-section" class="selection-bar hidden" aria-label="Auswahl">
+          <section id="selection-section" class="selection-bar hidden" aria-label="Selection" data-i18n-aria-label="series.selection_aria">
             <div class="selection-bar-main">
               <div class="selection-bar-info">
-                <strong>Auswahl bereit</strong>
+                <strong data-i18n="series.selection_ready">Selection ready</strong>
                 <span id="selection-meta" class="muted"></span>
               </div>
               <div class="btn-group">
-                <button id="go-to-queue-btn" class="btn btn-primary btn-sm" type="button">Zur Warteschlange</button>
-                <button id="clear-current-anime-btn" class="btn btn-secondary btn-sm hidden" type="button">Titel abwählen</button>
-                <button id="clear-selection-btn" class="btn btn-ghost btn-sm" type="button">Leeren</button>
+                <button id="go-to-queue-btn" class="btn btn-primary btn-sm" type="button" data-i18n="series.go_to_queue">Go to queue</button>
+                <button id="clear-current-anime-btn" class="btn btn-secondary btn-sm hidden" type="button" data-i18n="series.deselect_title">Deselect title</button>
+                <button id="clear-selection-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="common.clear">Clear</button>
               </div>
             </div>
             <details class="selection-details">
-              <summary id="selection-preview-summary">URLs anzeigen</summary>
+              <summary id="selection-preview-summary" data-i18n="series.show_urls">Show URLs</summary>
               <pre id="selection-url-preview" class="url-preview"></pre>
             </details>
           </section>
@@ -228,15 +237,15 @@
       <section id="queue-tab-panel" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-queue-btn">
         <header class="view-topbar view-topbar-split">
           <div class="topbar-title-group">
-            <h2>Warteschlange</h2>
-            <span id="queue-status-pill" class="pill">Bereit</span>
+            <h2 data-i18n="queue.title">Queue</h2>
+            <span id="queue-status-pill" class="pill" data-i18n="queue.ready">Ready</span>
           </div>
           <div class="btn-group">
-            <button id="queue-start-btn" class="btn btn-primary btn-sm" type="button">Starten</button>
-            <button id="queue-stop-btn" class="btn btn-secondary btn-sm hidden" type="button">Stoppen</button>
-            <button id="queue-retry-btn" class="btn btn-secondary btn-sm hidden" type="button">Fehler wiederholen</button>
-            <button id="queue-clear-done-btn" class="btn btn-secondary btn-sm" type="button">Erledigte entfernen</button>
-            <button id="queue-clear-all-btn" class="btn btn-ghost btn-sm" type="button">Leeren</button>
+            <button id="queue-start-btn" class="btn btn-primary btn-sm" type="button" data-i18n="common.start">Start</button>
+            <button id="queue-stop-btn" class="btn btn-secondary btn-sm hidden" type="button" data-i18n="common.stop">Stop</button>
+            <button id="queue-retry-btn" class="btn btn-secondary btn-sm hidden" type="button" data-i18n="queue.retry_failed">Retry failed</button>
+            <button id="queue-clear-done-btn" class="btn btn-secondary btn-sm" type="button" data-i18n="queue.remove_done">Remove completed</button>
+            <button id="queue-clear-all-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="common.clear">Clear</button>
           </div>
         </header>
 
@@ -245,7 +254,7 @@
             <div id="queue-counters" class="kpi-grid"></div>
             <div class="queue-progress-wrap">
               <div class="queue-progress-meta">
-                <span id="queue-progress-label">0 / 0 verarbeitet</span>
+                <span id="queue-progress-label">0 / 0 processed</span>
                 <span id="queue-progress-percent" class="mono">0 %</span>
               </div>
               <div id="queue-progressbar" class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -260,13 +269,13 @@
           <div class="panel table-panel">
             <div class="queue-list-head">
               <span>#</span>
-              <span>Eintrag</span>
-              <span>Status</span>
-              <span>Aktionen</span>
+              <span data-i18n="queue.col_item">Entry</span>
+              <span data-i18n="queue.col_status">Status</span>
+              <span data-i18n="queue.col_actions">Actions</span>
             </div>
             <div id="queue-empty-state" class="panel-empty">
-              <p>Keine Einträge in der Warteschlange.</p>
-              <button id="queue-go-catalog-btn" class="btn btn-secondary btn-sm" type="button">Zum Katalog</button>
+              <p data-i18n="queue.empty">No entries in the queue.</p>
+              <button id="queue-go-catalog-btn" class="btn btn-secondary btn-sm" type="button" data-i18n="queue.go_catalog">Go to catalog</button>
             </div>
             <div id="queue-items-list" class="queue-list"></div>
           </div>
@@ -276,12 +285,12 @@
       <section id="merger-tab-panel" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-merger-btn">
         <header class="view-topbar view-topbar-split">
           <div class="topbar-title-group">
-            <h2>MKV-Merger</h2>
+            <h2 data-i18n="merger.title">MKV Merger</h2>
             <span id="merger-active-backend" class="pill mono">auto</span>
           </div>
           <div class="btn-group">
-            <button id="merger-reset-btn" class="btn btn-ghost btn-sm" type="button">Zurücksetzen</button>
-            <button id="merger-run-btn" class="btn btn-primary btn-sm" type="button">Zusammenführen</button>
+            <button id="merger-reset-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="common.reset">Reset</button>
+            <button id="merger-run-btn" class="btn btn-primary btn-sm" type="button" data-i18n="merger.merge">Merge</button>
           </div>
         </header>
 
@@ -291,17 +300,17 @@
             <div class="progress-track is-indeterminate">
               <div class="progress-fill-running"></div>
             </div>
-            <span class="muted small">Führe Dateien zusammen...</span>
+            <span class="muted small" data-i18n="merger.merging">Merging files...</span>
           </div>
 
           <div class="merger-grid">
             <section class="panel">
               <div class="panel-head">
                 <div>
-                  <h3>Eingabespuren</h3>
-                  <p class="panel-desc">Video-, Audio- oder Untertiteldateien in gewünschter Reihenfolge.</p>
+                  <h3 data-i18n="merger.input_tracks">Input tracks</h3>
+                  <p class="panel-desc" data-i18n="merger.input_tracks_desc">Video, audio, or subtitle files in the desired order.</p>
                 </div>
-                <button id="merger-add-track-btn" class="btn btn-secondary btn-sm" type="button">+ Spur</button>
+                <button id="merger-add-track-btn" class="btn btn-secondary btn-sm" type="button" data-i18n="merger.add_track">+ Track</button>
               </div>
               <div id="merger-tracks-list" class="track-list"></div>
             </section>
@@ -309,19 +318,19 @@
             <div class="stack-col">
               <section class="panel">
                 <div class="panel-head">
-                  <h3>Ausgabe &amp; Optionen</h3>
+                  <h3 data-i18n="merger.output_options">Output &amp; options</h3>
                 </div>
 
                 <div class="field-stack">
                   <label class="field">
-                    <span>Ausgabedatei</span>
-                    <input id="merger-output-path" class="input" type="text" placeholder="downloads/output.mkv" autocomplete="off">
+                    <span data-i18n="merger.output_file">Output file</span>
+                    <input id="merger-output-path" class="input" type="text" placeholder="downloads/output.mkv" data-i18n-placeholder="merger.output_placeholder" autocomplete="off">
                   </label>
 
                   <label class="field">
-                    <span>Backend</span>
+                    <span data-i18n="merger.backend">Backend</span>
                     <select id="merger-backend-select" class="input">
-                      <option value="">Einstellung verwenden</option>
+                      <option value="" data-i18n="merger.use_setting">Use setting</option>
                       <option value="auto">auto</option>
                       <option value="mkvmerge">mkvmerge</option>
                       <option value="ffmpeg">ffmpeg</option>
@@ -332,8 +341,8 @@
                 <div class="switch-list">
                   <label class="switch-row" for="merger-overwrite">
                     <span class="switch-text">
-                      <strong>Zieldatei überschreiben</strong>
-                      <small>Ersetzt eine bereits vorhandene Ausgabedatei.</small>
+                      <strong data-i18n="merger.overwrite_title">Overwrite output file</strong>
+                      <small data-i18n="merger.overwrite_desc">Replaces an existing output file.</small>
                     </span>
                     <span class="switch">
                       <input id="merger-overwrite" type="checkbox" checked>
@@ -343,8 +352,8 @@
 
                   <label class="switch-row" for="merger-delete-sources">
                     <span class="switch-text">
-                      <strong>Quelldateien nach Merge löschen</strong>
-                      <small>Entfernt Eingabedateien nur bei erfolgreichem Abschluss.</small>
+                      <strong data-i18n="merger.delete_sources_title">Delete source files after merge</strong>
+                      <small data-i18n="merger.delete_sources_desc">Removes input files only after a successful merge.</small>
                     </span>
                     <span class="switch">
                       <input id="merger-delete-sources" type="checkbox">
@@ -356,9 +365,9 @@
 
               <section class="panel">
                 <div class="panel-head">
-                  <h3>Letzte Vorgänge</h3>
+                  <h3 data-i18n="merger.recent_jobs">Recent jobs</h3>
                 </div>
-                <div id="merger-history-empty" class="panel-empty small">Noch keine Merge-Vorgänge in dieser Sitzung.</div>
+                <div id="merger-history-empty" class="panel-empty small" data-i18n="merger.no_history">No merge jobs in this session yet.</div>
                 <div id="merger-history-list" class="history-list"></div>
               </section>
             </div>
@@ -369,17 +378,17 @@
       <section id="settings-tab-panel" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-settings-btn">
         <header class="view-topbar view-topbar-split">
           <div class="topbar-title-group">
-            <h2>Einstellungen</h2>
+            <h2 data-i18n="settings.title">Settings</h2>
           </div>
           <div class="btn-group">
-            <button id="reset-settings-btn" class="btn btn-ghost btn-sm" type="button">Zurücksetzen</button>
-            <button id="save-settings-btn" class="btn btn-primary btn-sm" type="button">Speichern</button>
+            <button id="reset-settings-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="common.reset">Reset</button>
+            <button id="save-settings-btn" class="btn btn-primary btn-sm" type="button" data-i18n="common.save">Save</button>
           </div>
         </header>
 
         <div class="view-body">
-          <div id="settings-queue-running-notice" class="notice notice-warn hidden" role="status">
-            Die Warteschlange läuft – gespeicherte Änderungen greifen ab der nächsten Folge.
+          <div id="settings-queue-running-notice" class="notice notice-warn hidden" role="status" data-i18n="settings.queue_running_notice">
+            The queue is running — saved changes apply starting with the next episode.
           </div>
           <div id="settings-feedback" class="notice hidden" aria-live="polite"></div>
 
@@ -387,21 +396,29 @@
             <div class="stack-col">
               <section class="panel">
                 <div class="panel-head">
-                  <h3>Quelle &amp; Speicherort</h3>
+                  <h3 data-i18n="settings.source_storage">Source &amp; storage</h3>
                 </div>
 
                 <div class="field-stack">
+                  <label class="field">
+                    <span data-i18n="settings.ui_language">Interface language</span>
+                    <select id="setting-ui-language" class="input">
+                      <option value="en">English (EN)</option>
+                      <option value="de">Deutsch (DE)</option>
+                    </select>
+                  </label>
+
                   <div class="field">
-                    <label for="base-url-input">Basis-URL</label>
+                    <label for="base-url-input" data-i18n="settings.base_url">Base URL</label>
                     <div class="input-action-row">
                       <input id="base-url-input" class="input" type="url" placeholder="https://aniworld.to" autocomplete="off">
-                      <button id="clear-cache-btn" class="btn btn-secondary btn-sm" type="button">Cache leeren</button>
+                      <button id="clear-cache-btn" class="btn btn-secondary btn-sm" type="button" data-i18n="settings.clear_cache">Clear cache</button>
                     </div>
                     <span id="cache-feedback" class="cache-feedback" aria-live="polite"></span>
                   </div>
 
                   <label class="field">
-                    <span>Zielordner</span>
+                    <span data-i18n="settings.download_dir">Output folder</span>
                     <input id="setting-download-dir" class="input" type="text" placeholder="downloads" autocomplete="off">
                   </label>
                 </div>
@@ -409,8 +426,8 @@
                 <div class="switch-list">
                   <label class="switch-row" for="setting-organize-folders">
                     <span class="switch-text">
-                      <strong>Ordnerstruktur anlegen</strong>
-                      <small>Sortiert Dateien nach Titel und Staffel.</small>
+                      <strong data-i18n="settings.organize_title">Create folder structure</strong>
+                      <small data-i18n="settings.organize_desc">Sorts files by title and season.</small>
                     </span>
                     <span class="switch">
                       <input id="setting-organize-folders" type="checkbox">
@@ -420,8 +437,8 @@
 
                   <label class="switch-row" for="setting-overwrite">
                     <span class="switch-text">
-                      <strong>Vorhandene Dateien überschreiben</strong>
-                      <small>Ausgeschaltet: bestehende MKV-Dateien werden übersprungen.</small>
+                      <strong data-i18n="settings.overwrite_title">Overwrite existing files</strong>
+                      <small data-i18n="settings.overwrite_desc">When off: existing MKV files are skipped.</small>
                     </span>
                     <span class="switch">
                       <input id="setting-overwrite" type="checkbox">
@@ -431,8 +448,8 @@
 
                   <label class="switch-row" for="setting-keep-temp-files">
                     <span class="switch-text">
-                      <strong>Temporäre Dateien behalten</strong>
-                      <small>Einzelspuren bleiben nach dem Zusammenführen erhalten.</small>
+                      <strong data-i18n="settings.keep_temp_title">Keep temporary files</strong>
+                      <small data-i18n="settings.keep_temp_desc">Preserves individual tracks after merging.</small>
                     </span>
                     <span class="switch">
                       <input id="setting-keep-temp-files" type="checkbox">
@@ -444,12 +461,12 @@
 
               <section class="panel">
                 <div class="panel-head">
-                  <h3>Downloader, Extractor &amp; Merger</h3>
+                  <h3 data-i18n="settings.tools_title">Downloader, extractor &amp; merger</h3>
                 </div>
 
                 <div class="form-grid-2">
                   <label class="field">
-                    <span>Downloader</span>
+                    <span data-i18n="settings.downloader">Downloader</span>
                     <select id="setting-downloader-backend" class="input">
                       <option value="auto">auto</option>
                       <option value="yt-dlp">yt-dlp</option>
@@ -458,7 +475,7 @@
                   </label>
 
                   <label class="field">
-                    <span>MKV-Merger</span>
+                    <span data-i18n="settings.mkv_merger">MKV Merger</span>
                     <select id="setting-merger-backend" class="input">
                       <option value="auto">auto</option>
                       <option value="mkvmerge">mkvmerge</option>
@@ -467,12 +484,12 @@
                   </label>
 
                   <label class="field">
-                    <span>Parallele Fragmente (1–16)</span>
+                    <span data-i18n="settings.concurrent_fragments">Parallel fragments (1–16)</span>
                     <input id="setting-concurrent-fragments" class="input mono" type="number" min="1" max="16" step="1">
                   </label>
 
                   <label class="field">
-                    <span>Timeout in Sekunden (3–120)</span>
+                    <span data-i18n="settings.timeout_seconds">Timeout in seconds (3–120)</span>
                     <input id="setting-extractor-timeout" class="input mono" type="number" min="3" max="120" step="0.5">
                   </label>
                 </div>
@@ -480,8 +497,8 @@
                 <div class="switch-list">
                   <label class="switch-row" for="setting-extractor-headless">
                     <span class="switch-text">
-                      <strong>Headless-Modus</strong>
-                      <small>Browser läuft unsichtbar im Hintergrund.</small>
+                      <strong data-i18n="settings.headless_title">Headless mode</strong>
+                      <small data-i18n="settings.headless_desc">Runs the browser invisibly in the background.</small>
                     </span>
                     <span class="switch">
                       <input id="setting-extractor-headless" type="checkbox">
@@ -495,14 +512,14 @@
             <div class="stack-col">
               <section class="panel">
                 <div class="panel-head">
-                  <h3>Sprachen &amp; Multi-Audio</h3>
+                  <h3 data-i18n="settings.languages_title">Languages &amp; multi-audio</h3>
                 </div>
 
                 <div class="switch-list switch-list-top">
                   <label class="switch-row" for="setting-merge-languages">
                     <span class="switch-text">
-                      <strong>Mehrere Sprachen zusammenführen</strong>
-                      <small>Erzeugt eine MKV mit allen passenden Tonspuren.</small>
+                      <strong data-i18n="settings.merge_langs_title">Merge multiple languages</strong>
+                      <small data-i18n="settings.merge_langs_desc">Creates one MKV with all matching audio tracks.</small>
                     </span>
                     <span class="switch">
                       <input id="setting-merge-languages" type="checkbox">
@@ -512,8 +529,8 @@
 
                   <label class="switch-row" for="setting-deduplicate-audio">
                     <span class="switch-text">
-                      <strong>Doppelte Tonspuren vermeiden</strong>
-                      <small>Überspringt redundante Sprachvarianten mit gleicher Audiospur.</small>
+                      <strong data-i18n="settings.dedupe_audio_title">Avoid duplicate audio tracks</strong>
+                      <small data-i18n="settings.dedupe_audio_desc">Skips redundant language variants with the same audio track.</small>
                     </span>
                     <span class="switch">
                       <input id="setting-deduplicate-audio" type="checkbox">
@@ -522,19 +539,19 @@
                   </label>
                 </div>
 
-                <div class="subsection-label">Priorität</div>
+                <div class="subsection-label" data-i18n="settings.priority">Priority</div>
                 <div id="settings-languages-list" class="priority-list"></div>
               </section>
 
               <section class="panel">
                 <div class="panel-head">
-                  <h3>Hoster-Priorität</h3>
+                  <h3 data-i18n="settings.hoster_priority">Hoster priority</h3>
                 </div>
 
                 <div id="settings-hosters-list" class="priority-list"></div>
                 <div class="input-action-row hoster-add-row">
-                  <input id="settings-add-hoster-input" class="input" type="text" placeholder="Hoster hinzufügen..." autocomplete="off">
-                  <button id="settings-add-hoster-btn" class="btn btn-secondary btn-sm" type="button">Hinzufügen</button>
+                  <input id="settings-add-hoster-input" class="input" type="text" placeholder="Add hoster..." data-i18n-placeholder="settings.add_hoster_placeholder" autocomplete="off">
+                  <button id="settings-add-hoster-btn" class="btn btn-secondary btn-sm" type="button" data-i18n="common.add">Add</button>
                 </div>
                 <div id="settings-hoster-suggestions" class="hoster-suggestions hidden"></div>
               </section>
@@ -543,8 +560,8 @@
 
           <section id="settings-status-card" class="panel hidden">
             <div class="panel-head">
-              <h3>System-Status</h3>
-              <button id="refresh-status-btn" class="btn btn-secondary btn-sm" type="button">Aktualisieren</button>
+              <h3 data-i18n="settings.system_status">System status</h3>
+              <button id="refresh-status-btn" class="btn btn-secondary btn-sm" type="button" data-i18n="common.refresh">Refresh</button>
             </div>
             <div id="settings-status-summary" class="notice notice-err hidden"></div>
             <div id="settings-status-list" class="status-grid"></div>

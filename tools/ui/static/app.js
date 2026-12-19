@@ -1,29 +1,34 @@
 const STORAGE_KEY_BASE_URL = "aniworld_ui_base_url";
+const STORAGE_KEY_LANG = "maloader_ui_lang";
 const ALL_LANGS = ["ger-dub", "eng-dub", "ger-sub", "eng-sub", "jap-dub", "eng-ger-sub"];
-const LANG_INFO = {
-  "ger-dub": { code: "ger-dub", label: "GerDub", audio: "Deutsch", sub: null },
-  "ger-sub": { code: "ger-sub", label: "GerSub", audio: "Japanisch", sub: "Deutsch" },
-  "eng-sub": { code: "eng-sub", label: "EngSub", audio: "Japanisch", sub: "Englisch" },
-  "eng-dub": { code: "eng-dub", label: "EngDub", audio: "Englisch", sub: null },
-  "eng-ger-sub": { code: "eng-ger-sub", label: "Eng/GerSub", audio: "Englisch", sub: "Deutsch" },
-  "jap-dub": { code: "jap-dub", label: "JapDub", audio: "Japanisch", sub: null },
+const LANG_META_KEYS = {
+  "ger-dub": { code: "ger-dub", label: "GerDub", audioKey: "lang.de", subKey: null },
+  "ger-sub": { code: "ger-sub", label: "GerSub", audioKey: "lang.ja", subKey: "lang.de" },
+  "eng-sub": { code: "eng-sub", label: "EngSub", audioKey: "lang.ja", subKey: "lang.en" },
+  "eng-dub": { code: "eng-dub", label: "EngDub", audioKey: "lang.en", subKey: null },
+  "eng-ger-sub": { code: "eng-ger-sub", label: "Eng/GerSub", audioKey: "lang.en", subKey: "lang.de" },
+  "jap-dub": { code: "jap-dub", label: "JapDub", audioKey: "lang.ja", subKey: null },
 };
-const STATUS_LABELS = {
-  browser: "Browser (Extractor)",
-  playwright: "Browser (Playwright)",
-  patchright: "Browser (Patchright)",
-  downloader: "Downloader",
-  yt_dlp: "yt-dlp",
-  "yt-dlp": "yt-dlp",
-  merger: "MKV-Merger",
-  mkvmerge: "mkvmerge",
-  ffmpeg: "FFmpeg",
+const STATUS_LABEL_KEYS = {
+  browser: "status.browser",
+  playwright: "status.playwright",
+  patchright: "status.patchright",
+  downloader: "status.downloader",
+  yt_dlp: "status.yt_dlp",
+  "yt-dlp": "status.yt_dlp",
+  merger: "status.merger",
+  mkvmerge: "status.mkvmerge",
+  ffmpeg: "status.ffmpeg",
 };
 
 const state = {
+  lang: "en",
+  i18n: {},
   baseUrl: "",
   defaultBaseUrl: "https://aniworld.to",
+  lastSearchQuery: "",
   results: [],
+  resultsSource: "",
   suggestions: [],
   activeSuggestionIdx: -1,
   currentSeries: null,
@@ -60,6 +65,9 @@ const els = {
   selectionJumpBtn: document.getElementById("selection-jump-btn"),
   baseUrlPill: document.getElementById("base-url-pill"),
   settingsToggle: document.getElementById("settings-toggle"),
+  langBtnEn: document.getElementById("lang-btn-en"),
+  langBtnDe: document.getElementById("lang-btn-de"),
+  settingUiLanguage: document.getElementById("setting-ui-language"),
   baseUrlInput: document.getElementById("base-url-input"),
   saveSettingsBtn: document.getElementById("save-settings-btn"),
   resetSettingsBtn: document.getElementById("reset-settings-btn"),
@@ -182,6 +190,77 @@ const els = {
   queueItemsList: document.getElementById("queue-items-list"),
 };
 
+function t(key, params = {}) {
+  const template = state.i18n && Object.prototype.hasOwnProperty.call(state.i18n, key)
+    ? state.i18n[key]
+    : key;
+  return String(template).replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) =>
+    Object.prototype.hasOwnProperty.call(params, name) && params[name] !== undefined && params[name] !== null
+      ? String(params[name])
+      : match,
+  );
+}
+
+function applyDomTranslations() {
+  document.documentElement.lang = state.lang;
+  document.querySelectorAll("[data-i18n]").forEach((node) => {
+    node.textContent = t(node.getAttribute("data-i18n"));
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((node) => {
+    node.setAttribute("placeholder", t(node.getAttribute("data-i18n-placeholder")));
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach((node) => {
+    node.setAttribute("title", t(node.getAttribute("data-i18n-title")));
+  });
+  document.querySelectorAll("[data-i18n-aria-label]").forEach((node) => {
+    node.setAttribute("aria-label", t(node.getAttribute("data-i18n-aria-label")));
+  });
+  els.langBtnEn.classList.toggle("active", state.lang === "en");
+  els.langBtnDe.classList.toggle("active", state.lang === "de");
+  els.settingUiLanguage.value = state.lang;
+}
+
+function rerenderDynamicViews() {
+  if (state.browseLoaded) {
+    els.browseMeta.textContent = t("catalog.browse_count", { loaded: state.browseItems.length, total: state.browseTotal });
+  }
+  if (!els.resultsSection.classList.contains("hidden") && state.lastSearchQuery) {
+    els.resultsHeading.textContent = t("catalog.results_heading", { query: state.lastSearchQuery });
+    const srcText = t(`catalog.source_${state.resultsSource || "search"}`);
+    els.resultsMeta.textContent = t("catalog.results_meta", { count: state.results.length, source: srcText });
+  }
+  if (state.currentSeries) {
+    renderHero(state.currentSeries);
+    renderMatrix();
+    renderSeasonTabs();
+    els.backToResultsBtn.textContent = state.results.length > 0 ? t("catalog.back_results") : t("catalog.back_catalog");
+    const cached = state.activeSeasonKey && state.seasonCache.get(seasonCacheKey(state.currentSeries.slug, state.activeSeasonKey));
+    if (cached) renderEpisodes(cached);
+  }
+  if (state.queue) renderQueuePanel(state.queue);
+  syncSelectionUi();
+  renderMergerTracks();
+  renderMergerHistory();
+  renderLanguagesEditor();
+  renderHostersEditor();
+  renderStatusCard(state.settingsStatus);
+}
+
+async function loadTranslations(lang, { rerender = true } = {}) {
+  const target = lang === "de" ? "de" : "en";
+  const res = await fetch(buildApiUrl("/api/i18n", { lang: target }));
+  const data = await res.json().catch(() => null);
+  if (data && data.messages) {
+    state.lang = data.lang || target;
+    state.i18n = data.messages;
+  } else {
+    state.lang = target;
+  }
+  localStorage.setItem(STORAGE_KEY_LANG, state.lang);
+  applyDomTranslations();
+  if (rerender) rerenderDynamicViews();
+}
+
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -223,30 +302,51 @@ function buildApiUrl(path, params = {}) {
 }
 
 async function api(path, { method = "GET", params = {}, body } = {}) {
-  const opts = { method };
+  const opts = {
+    method,
+    headers: { "X-Lang": state.lang },
+  };
   if (body !== undefined) {
-    opts.headers = { "Content-Type": "application/json" };
+    opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(buildApiUrl(path, params), opts);
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    const err = new Error((data && data.error) || `Anfrage fehlgeschlagen (HTTP ${res.status}).`);
+    const localizedMsg = data && data.error_code
+      ? t(data.error_code, data.error_params || {})
+      : null;
+    const message = (localizedMsg && localizedMsg !== data.error_code)
+      ? localizedMsg
+      : ((data && data.error) || t("common.http_error", { status: res.status }));
+    const err = new Error(message);
     err.code = (data && data.code) || "http_error";
+    err.errorCode = (data && data.error_code) || null;
     err.status = res.status;
     throw err;
   }
   return data;
 }
 
-const isMovieKey = (k) => k === "filme" || k === "0";
-const seasonLabel = (k) => (isMovieKey(k) ? "Filme" : `Staffel ${k}`);
+const isMovieKey = (k) => k === "filme" || k === "0" || k === "movies";
+const seasonLabel = (k) => (isMovieKey(k) ? t("series.movies_label") : t("series.season_label", { season: k }));
 const seasonRank = (k) => (isMovieKey(k) ? 999999 : Number.parseInt(k, 10) || 999998);
-const langDesc = (code) => LANG_INFO[code] || { code, label: code, audio: code, sub: null };
+const langDesc = (code) => {
+  const meta = LANG_META_KEYS[code];
+  if (!meta) return { code, label: code, audio: code, sub: null };
+  return {
+    code: meta.code,
+    label: meta.label,
+    audio: t(meta.audioKey),
+    sub: meta.subKey ? t(meta.subKey) : null,
+  };
+};
 const getSeasonKeys = (s) => (s ? [...(s.seasons || []).map(String), ...(s.has_movies ? [s.movies_season_key || "filme"] : [])] : []);
 
 function langBadge(lang, count = null) {
-  const title = lang.audio ? (lang.sub ? `${lang.audio} mit Untertiteln (${lang.sub})` : `${lang.audio} (Synchronisation)`) : "";
+  const title = lang.audio
+    ? (lang.sub ? t("lang.tooltip_sub", { audio: lang.audio, sub: lang.sub }) : t("lang.tooltip_dub", { audio: lang.audio }))
+    : "";
   return el("span", { class: `lang-badge lang-${lang.code}`, text: count !== null ? `${lang.label}: ${count}` : lang.label, title });
 }
 
@@ -269,7 +369,8 @@ function updateBaseUrlDisplay() {
 function makeItem(series, seasonKey, ep) {
   return {
     url: ep.url, slug: series.slug, anime: series.title || series.slug,
-    seasonKey: String(seasonKey), seasonLabel: seasonLabel(String(seasonKey)),
+    seasonKey: String(seasonKey),
+    seasonLabel: isMovieKey(String(seasonKey)) ? "Movies" : `Season ${seasonKey}`,
     episode: ep.number, title_de: ep.title_de || "", title_en: ep.title_en || "",
     languages: (ep.languages || []).map((l) => l.code),
   };
@@ -325,17 +426,17 @@ function renderMergerTracks() {
   list.forEach((track, idx) => {
     const pathInput = el("input", {
       type: "text", class: "input mono", value: track.path,
-      placeholder: "Pfad zur Video-, Audio- oder Untertiteldatei...",
+      placeholder: t("merger.track_path_placeholder"),
       oninput: () => { track.path = pathInput.value; },
     });
     const langInput = el("input", {
       type: "text", class: "input mono", value: track.language,
-      placeholder: "ger / jpn / eng",
+      placeholder: t("merger.track_lang_placeholder"),
       oninput: () => { track.language = langInput.value; },
     });
     const titleInput = el("input", {
       type: "text", class: "input", value: track.title,
-      placeholder: "Spurtitel (optional)",
+      placeholder: t("merger.track_title_placeholder"),
       oninput: () => { track.title = titleInput.value; },
     });
     const defaultCb = el("input", {
@@ -344,18 +445,18 @@ function renderMergerTracks() {
     });
     els.mergerTracksList.append(el("div", { class: "track-row" },
       el("div", { class: "track-row-head" },
-        el("span", { class: "track-row-label", text: `Spur #${idx + 1}` }),
+        el("span", { class: "track-row-label", text: t("merger.track_label", { index: idx + 1 }) }),
         el("div", { class: "priority-actions" },
-          iconBtn("↑", "Nach oben", idx === 0, () => { [list[idx], list[idx - 1]] = [list[idx - 1], list[idx]]; renderMergerTracks(); }),
-          iconBtn("↓", "Nach unten", idx >= list.length - 1, () => { [list[idx], list[idx + 1]] = [list[idx + 1], list[idx]]; renderMergerTracks(); }),
-          iconBtn("×", "Spur entfernen", list.length <= 1, () => { list.splice(idx, 1); renderMergerTracks(); }),
+          iconBtn("↑", t("common.move_up"), idx === 0, () => { [list[idx], list[idx - 1]] = [list[idx - 1], list[idx]]; renderMergerTracks(); }),
+          iconBtn("↓", t("common.move_down"), idx >= list.length - 1, () => { [list[idx], list[idx + 1]] = [list[idx + 1], list[idx]]; renderMergerTracks(); }),
+          iconBtn("×", t("merger.remove_track"), list.length <= 1, () => { list.splice(idx, 1); renderMergerTracks(); }),
         ),
       ),
       pathInput,
       el("div", { class: "track-row-meta" },
         langInput,
         titleInput,
-        el("label", { class: "inline-check", style: "margin:0" }, defaultCb, el("span", { text: "Standard" })),
+        el("label", { class: "inline-check", style: "margin:0" }, defaultCb, el("span", { text: t("common.default") })),
       ),
     ));
   });
@@ -364,13 +465,17 @@ function renderMergerTracks() {
 function renderMergerHistory() {
   els.mergerHistoryEmpty.classList.toggle("hidden", state.mergerHistory.length > 0);
   els.mergerHistoryList.replaceChildren(
-    ...state.mergerHistory.map((entry) => el("div", { class: "history-item" },
-      el("div", { class: "history-item-top" },
-        el("strong", { text: entry.message }),
-        el("span", { class: `status-badge ${entry.ok ? "is-ok" : "is-missing"}`, text: entry.ok ? (entry.dryRun ? "Dry-Run" : "OK") : "Fehler" }),
-      ),
-      el("div", { class: "history-item-path", text: entry.outputPath }),
-    )),
+    ...state.mergerHistory.map((entry) => {
+      const msg = entry.messageKey ? t(entry.messageKey, entry.messageParams || {}) : entry.message;
+      const badge = entry.ok ? (entry.dryRun ? t("common.dry_run") : t("common.ok")) : t("common.error");
+      return el("div", { class: "history-item" },
+        el("div", { class: "history-item-top" },
+          el("strong", { text: msg }),
+          el("span", { class: `status-badge ${entry.ok ? "is-ok" : "is-missing"}`, text: badge }),
+        ),
+        el("div", { class: "history-item-path", text: entry.outputPath }),
+      );
+    }),
   );
 }
 
@@ -387,14 +492,14 @@ function resetMergerForm() {
 async function runMerge() {
   const outputPath = els.mergerOutputPath.value.trim();
   const inputs = state.mergerTracks
-    .filter((t) => t.path.trim().length > 0)
-    .map((t) => ({ path: t.path.trim(), language: t.language.trim() || "und", title: t.title.trim(), default: Boolean(t.default) }));
-  if (!outputPath) return setMergerFeedback("Bitte einen Ausgabepfad angeben.", "error");
-  if (!inputs.length) return setMergerFeedback("Bitte mindestens eine Eingabespur mit Pfad angeben.", "error");
+    .filter((tItem) => tItem.path.trim().length > 0)
+    .map((tItem) => ({ path: tItem.path.trim(), language: tItem.language.trim() || "und", title: tItem.title.trim(), default: Boolean(tItem.default) }));
+  if (!outputPath) return setMergerFeedback(t("merger.err_output_required"), "error");
+  if (!inputs.length) return setMergerFeedback(t("merger.err_input_required"), "error");
 
   els.mergerRunBtn.disabled = true;
   els.mergerProgressWrap.classList.remove("hidden");
-  setMergerFeedback("Merge läuft...", "info");
+  setMergerFeedback(t("merger.merge_running"), "info");
   try {
     const data = await api("/api/merge", {
       method: "POST",
@@ -406,9 +511,16 @@ async function runMerge() {
         delete_sources: els.mergerDeleteSources.checked,
       },
     });
-    const msg = data.message || "MKV erfolgreich zusammengeführt.";
+    const msg = data.message_key ? t(data.message_key, data.message_params || {}) : (data.message || t("merger.success"));
     setMergerFeedback(msg, "success");
-    state.mergerHistory.unshift({ ok: true, dryRun: Boolean(data.dry_run), message: msg, outputPath });
+    state.mergerHistory.unshift({
+      ok: true,
+      dryRun: Boolean(data.dry_run),
+      message: msg,
+      messageKey: data.message_key || null,
+      messageParams: data.message_params || null,
+      outputPath,
+    });
     state.mergerHistory = state.mergerHistory.slice(0, 8);
     renderMergerHistory();
   } catch (err) {
@@ -434,29 +546,33 @@ function renderStatusCard(status) {
   }
   els.settingsStatusCard.classList.remove("hidden");
   els.settingsStatusList.replaceChildren();
-  els.settingsStatusSummary.textContent = status.error ? `Statusprüfung fehlgeschlagen: ${status.error}` : "";
-  els.settingsStatusSummary.classList.toggle("hidden", !status.error);
+  const statusErr = status.error_code ? t(status.error_code, status.error_params || {}) : status.error;
+  els.settingsStatusSummary.textContent = statusErr ? t("settings.status_failed", { error: statusErr }) : "";
+  els.settingsStatusSummary.classList.toggle("hidden", !statusErr);
 
-  const labelFor = (k) => STATUS_LABELS[k] || k.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  const labelFor = (k) => (STATUS_LABEL_KEYS[k] ? t(STATUS_LABEL_KEYS[k]) : k.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()));
   const entries = Array.isArray(status.checks)
     ? status.checks.filter((c) => c && typeof c === "object").map((c, i) => [c.label || c.name || labelFor(String(c.id || i)), c])
     : Object.entries(status.tools && typeof status.tools === "object" ? status.tools : status)
-        .filter(([k]) => k !== "ok" && k !== "error")
+        .filter(([k]) => k !== "ok" && k !== "error" && k !== "error_code" && k !== "error_params")
         .map(([k, v]) => [labelFor(k), v]);
 
   entries.forEach(([label, val]) => {
-    let cls = "is-info", text = "Info", detail = "";
+    let cls = "is-info", text = t("status.info"), detail = "";
     if (typeof val === "boolean") {
       cls = val ? "is-ok" : "is-missing";
-      text = val ? "Bereit" : "Fehlt";
+      text = val ? t("status.ready") : t("status.missing");
     } else if (typeof val === "string") {
       cls = val.trim() ? "is-info" : "is-missing";
-      text = val.trim() || "Fehlt";
+      text = val.trim() || t("status.missing");
     } else if (val && typeof val === "object") {
       const ok = [val.available, val.ok, val.installed].find((x) => typeof x === "boolean");
       cls = ok === true ? "is-ok" : (ok === false ? "is-missing" : "is-info");
-      text = val.status || (ok === true ? "Bereit" : ok === false ? "Fehlt" : val.backend || "Info");
-      detail = [val.version && `Version: ${val.version}`, val.path, val.detail, val.message, val.error].filter(Boolean).join(" · ");
+      text = val.status_key
+        ? t(val.status_key)
+        : (val.status || (ok === true ? t("status.ready") : ok === false ? t("status.missing") : val.backend || t("status.info")));
+      const localizedDetail = val.detail_key ? t(val.detail_key, val.detail_params || {}) : val.detail;
+      detail = [val.version && t("status.version", { version: val.version }), val.path, localizedDetail, val.message, val.error].filter(Boolean).join(" · ");
     } else if (val != null) {
       text = String(val);
     }
@@ -484,11 +600,11 @@ function renderLanguagesEditor() {
     const rank = entry.enabled ? active.findIndex((x) => x.code === entry.code) + 1 : null;
     const cb = el("input", {
       type: "checkbox", class: "select-checkbox", checked: entry.enabled,
-      attrs: { "aria-label": `${desc.label} aktivieren` },
+      attrs: { "aria-label": t("settings.enable_lang_aria", { label: desc.label }) },
       onchange: () => {
         if (!cb.checked && active.length <= 1) {
           cb.checked = true;
-          return setSettingsFeedback("Mindestens eine Sprache muss aktiviert bleiben.", "error");
+          return setSettingsFeedback(t("settings.min_one_lang"), "error");
         }
         entry.enabled = cb.checked;
         state.settingsFormLanguages = [
@@ -500,14 +616,16 @@ function renderLanguagesEditor() {
         renderLanguagesEditor();
       },
     });
-    const detailText = desc.sub ? `${desc.audio} mit ${desc.sub}-Untertiteln (${entry.code})` : `${desc.audio} (${entry.code})`;
+    const detailText = desc.sub
+      ? t("lang.priority_desc_sub", { audio: desc.audio, sub: desc.sub, code: entry.code })
+      : t("lang.priority_desc_dub", { audio: desc.audio, code: entry.code });
     els.settingsLanguagesList.append(el("div", { class: `priority-item${entry.enabled ? "" : " is-inactive"}` },
       cb,
       el("span", { class: "priority-rank", text: rank !== null ? `#${rank}` : "–" }),
       el("div", { class: "priority-main" }, langBadge(desc), el("span", { class: "priority-desc", text: detailText })),
       el("div", { class: "priority-actions" },
-        iconBtn("↑", "Priorität erhöhen", !entry.enabled || idx === 0, () => { moveItem(state.settingsFormLanguages, idx, idx - 1); renderLanguagesEditor(); }),
-        iconBtn("↓", "Priorität verringern", !entry.enabled || idx >= active.length - 1, () => { moveItem(state.settingsFormLanguages, idx, idx + 1); renderLanguagesEditor(); }),
+        iconBtn("↑", t("common.increase_priority"), !entry.enabled || idx === 0, () => { moveItem(state.settingsFormLanguages, idx, idx - 1); renderLanguagesEditor(); }),
+        iconBtn("↓", t("common.decrease_priority"), !entry.enabled || idx >= active.length - 1, () => { moveItem(state.settingsFormLanguages, idx, idx + 1); renderLanguagesEditor(); }),
       ),
     ));
   });
@@ -521,10 +639,10 @@ function renderHostersEditor() {
       el("span", { class: "priority-rank", text: `#${idx + 1}` }),
       el("div", { class: "priority-main" }, el("span", { class: "priority-hoster-name", text: hoster })),
       el("div", { class: "priority-actions" },
-        iconBtn("↑", "Priorität erhöhen", idx === 0, () => { moveItem(list, idx, idx - 1); renderHostersEditor(); }),
-        iconBtn("↓", "Priorität verringern", idx >= list.length - 1, () => { moveItem(list, idx, idx + 1); renderHostersEditor(); }),
-        iconBtn("×", "Hoster entfernen", list.length <= 1, () => {
-          if (list.length <= 1) return setSettingsFeedback("Mindestens ein Hoster muss in der Liste bleiben.", "error");
+        iconBtn("↑", t("common.increase_priority"), idx === 0, () => { moveItem(list, idx, idx - 1); renderHostersEditor(); }),
+        iconBtn("↓", t("common.decrease_priority"), idx >= list.length - 1, () => { moveItem(list, idx, idx + 1); renderHostersEditor(); }),
+        iconBtn("×", t("settings.remove_hoster"), list.length <= 1, () => {
+          if (list.length <= 1) return setSettingsFeedback(t("settings.min_one_hoster"), "error");
           list.splice(idx, 1);
           setSettingsDirty(true);
           setSettingsFeedback("");
@@ -539,7 +657,7 @@ function renderHostersEditor() {
   els.settingsHosterSuggestions.classList.toggle("hidden", missing.length === 0);
   if (missing.length > 0) {
     els.settingsHosterSuggestions.append(
-      el("span", { class: "hoster-suggestions-label", text: "Standard-Hoster wieder hinzufügen:" }),
+      el("span", { class: "hoster-suggestions-label", text: t("settings.restore_hosters") }),
       ...missing.map((h) => el("button", {
         type: "button", class: "filter-chip", text: `+ ${h}`,
         onclick: () => { if (!list.includes(h)) { list.push(h); setSettingsDirty(true); setSettingsFeedback(""); renderHostersEditor(); } },
@@ -552,11 +670,11 @@ function addHoster() {
   const raw = els.settingsAddHosterInput.value.trim().toLowerCase();
   if (!raw) return;
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(raw)) {
-    return setSettingsFeedback(`Ungültiger Hoster-Name „${raw}“. Erlaubt sind Kleinbuchstaben, Ziffern, '.', '_' und '-'.`, "error");
+    return setSettingsFeedback(t("settings.invalid_hoster", { name: raw }), "error");
   }
   if (state.settingsFormHosters.includes(raw)) {
     els.settingsAddHosterInput.value = "";
-    return setSettingsFeedback(`Hoster „${raw}“ ist bereits in der Liste.`, "info");
+    return setSettingsFeedback(t("settings.hoster_exists", { name: raw }), "info");
   }
   state.settingsFormHosters.push(raw);
   els.settingsAddHosterInput.value = "";
@@ -634,11 +752,11 @@ async function saveSettings() {
       const p = new URL(rawBase);
       if (p.protocol !== "http:" && p.protocol !== "https:") throw new Error();
     } catch {
-      return setSettingsFeedback("Ungültige Basis-URL. Erwartet wird eine http:// oder https:// URL.", "error");
+      return setSettingsFeedback(t("settings.invalid_base_url"), "error");
     }
   }
   els.saveSettingsBtn.disabled = true;
-  setSettingsFeedback("Speichere Einstellungen...", "info");
+  setSettingsFeedback(t("settings.saving"), "info");
   try {
     const data = await api("/api/settings", { method: "POST", body: readSettingsPayload() });
     if (!rawBase || rawBase === state.defaultBaseUrl) {
@@ -650,8 +768,8 @@ async function saveSettings() {
     }
     updateBaseUrlDisplay();
     applySettings(data);
-    const suffix = state.queue && state.queue.running ? " (gelten ab der nächsten Folge)" : "";
-    setSettingsFeedback(`${data.message || "Einstellungen gespeichert."}${suffix}`, "success");
+    const suffix = state.queue && state.queue.running ? t("settings.saved_running_suffix") : "";
+    setSettingsFeedback(`${data.message || t("settings.saved")}${suffix}`, "success");
   } catch (err) {
     setSettingsFeedback(err.message, "error");
   } finally {
@@ -661,14 +779,14 @@ async function saveSettings() {
 
 async function resetSettings() {
   els.resetSettingsBtn.disabled = true;
-  setSettingsFeedback("Setze Einstellungen zurück...", "info");
+  setSettingsFeedback(t("settings.resetting"), "info");
   try {
     state.baseUrl = "";
     localStorage.removeItem(STORAGE_KEY_BASE_URL);
     updateBaseUrlDisplay();
     const data = await api("/api/settings/reset", { method: "POST" });
     applySettings(data);
-    setSettingsFeedback(data.message || "Standardeinstellungen wiederhergestellt.", "success");
+    setSettingsFeedback(data.message || t("settings.reset_done"), "success");
   } catch (err) {
     setSettingsFeedback(err.message, "error");
   } finally {
@@ -694,13 +812,13 @@ function renderQueuePanel(snap) {
   els.queueRunningDot.classList.toggle("hidden", !snap.running);
 
   if (snap.running && snap.stop_requested) {
-    els.queueStatusPill.textContent = "Stoppt...";
+    els.queueStatusPill.textContent = t("queue.stopping");
     els.queueStatusPill.className = "pill is-stopping";
   } else if (snap.running) {
-    els.queueStatusPill.textContent = "Läuft";
+    els.queueStatusPill.textContent = t("queue.running");
     els.queueStatusPill.className = "pill is-running";
   } else {
-    els.queueStatusPill.textContent = "Bereit";
+    els.queueStatusPill.textContent = t("queue.ready");
     els.queueStatusPill.className = "pill";
   }
 
@@ -721,7 +839,7 @@ function renderQueuePanel(snap) {
   const errPct = total > 0 ? (snap.error / total) * 100 : 0;
   const runPct = total > 0 ? Number(snap.running_progress_percent || 0) : 0;
 
-  els.queueProgressLabel.textContent = `${snap.processed || 0} / ${total} verarbeitet`;
+  els.queueProgressLabel.textContent = t("queue.processed", { processed: snap.processed || 0, total });
   els.queueProgressPercent.textContent = `${pct} %`;
   els.queueProgressbar.setAttribute("aria-valuenow", String(pct));
   els.queueProgressbar.classList.toggle("is-indeterminate", isIndeterminate);
@@ -730,10 +848,10 @@ function renderQueuePanel(snap) {
   els.queueProgressError.style.width = `${errPct}%`;
 
   const kpis = [
-    ["Fertig", snap.done, "is-done"],
-    ["Läuft", snap.in_progress, "is-running"],
-    ["Wartend", snap.pending, ""],
-    ["Fehler", snap.error, "is-error"],
+    [t("queue.done"), snap.done, "is-done"],
+    [t("queue.running"), snap.in_progress, "is-running"],
+    [t("queue.pending"), snap.pending, ""],
+    [t("queue.error"), snap.error, "is-error"],
   ];
   els.queueCounters.replaceChildren(
     ...kpis.map(([label, val, cls]) => el("div", { class: `kpi-cell ${cls}`.trim() },
@@ -745,15 +863,21 @@ function renderQueuePanel(snap) {
   els.queueCurrentBanner.classList.toggle("hidden", !cur);
   els.queueCurrentBanner.replaceChildren();
   if (cur) {
-    const epText = cur.episode != null ? ` Folge ${cur.episode}` : "";
-    const label = `${cur.anime || cur.slug} (${cur.seasonLabel}${epText})${cur.title_de ? ` – ${cur.title_de}` : ""}`;
+    const epText = cur.episode != null ? ` ${t("series.episode_label", { number: cur.episode })}` : "";
+    const curSeason = cur.seasonKey ? seasonLabel(String(cur.seasonKey)) : cur.seasonLabel;
+    const label = t("queue.current_item", {
+      title: cur.anime || cur.slug,
+      season: curSeason,
+      episode: epText,
+      ep_title: cur.title_de ? ` – ${cur.title_de}` : "",
+    });
     const barIndet = curPct <= 0;
     els.queueCurrentBanner.append(
       el("div", { class: "queue-current-top" },
         el("span", { class: "queue-current-title", text: label }),
         el("div", { class: "queue-current-meta" },
           cur.stage && el("span", { class: "pill is-running", text: cur.stage }),
-          el("span", { class: "mono", text: barIndet ? "läuft..." : `${Math.round(curPct)} %` }),
+          el("span", { class: "mono", text: barIndet ? t("queue.running_ellipsis").toLowerCase() : `${Math.round(curPct)} %` }),
         ),
       ),
       el("div", { class: `progress-track progress-sm${barIndet ? " is-indeterminate" : ""}` },
@@ -769,20 +893,28 @@ function renderQueuePanel(snap) {
   const pendingIdx = items.map((it, i) => (it.status === "pending" ? i : -1)).filter((i) => i !== -1);
   const firstPending = pendingIdx[0] ?? -1;
   const lastPending = pendingIdx[pendingIdx.length - 1] ?? -1;
-  const statusText = { pending: "Wartend", running: "Läuft", done: "Fertig", error: "Fehler" };
+  const statusText = {
+    pending: t("queue.pending"),
+    running: t("queue.running"),
+    done: t("queue.done"),
+    error: t("queue.error"),
+  };
 
   items.forEach((item, idx) => {
-    const sub = [item.seasonLabel, item.episode != null ? `Folge ${item.episode}` : "", item.title_de].filter(Boolean).join(" · ");
+    const itemSeason = item.seasonKey ? seasonLabel(String(item.seasonKey)) : item.seasonLabel;
+    const epLabel = item.episode != null ? t("series.episode_label", { number: item.episode }) : "";
+    const sub = [itemSeason, epLabel, item.title_de].filter(Boolean).join(" · ");
     const itemPct = Math.max(0, Math.min(100, Number(item.progress || 0)));
     const isRunning = item.status === "running";
     const rowIndet = isRunning && itemPct <= 0;
     const badgeLabel = isRunning
-      ? (rowIndet ? "Läuft..." : `${Math.round(itemPct)} %`)
+      ? (rowIndet ? t("queue.running_ellipsis") : `${Math.round(itemPct)} %`)
       : (statusText[item.status] || item.status);
+    const localizedErr = item.error_code ? t(item.error_code, item.error_params || {}) : item.error;
     els.queueItemsList.append(el("div", { class: `queue-item status-${item.status}` },
       el("div", { class: "queue-item-pos", text: String(idx + 1) }),
       el("div", { class: "queue-item-main" },
-        el("div", { class: "queue-item-title", text: item.anime || item.slug || "Unbekannter Anime" }),
+        el("div", { class: "queue-item-title", text: item.anime || item.slug || t("queue.unknown_anime") }),
         sub && el("div", { class: "queue-item-sub", text: sub }),
         el("div", { class: "queue-item-url", text: item.url }),
         isRunning && el("div", { class: "queue-item-progress" },
@@ -791,15 +923,18 @@ function renderQueuePanel(snap) {
           ),
           el("span", { class: "queue-item-progress-pct", text: rowIndet ? "…" : `${Math.round(itemPct)} %` }),
         ),
-        item.error
-          ? el("div", { class: "queue-item-msg is-error", text: `Fehler: ${item.error}` })
-          : item.message && el("div", { class: "queue-item-msg", text: item.stage ? `${item.stage}: ${item.message}` : item.message }),
+        localizedErr
+          ? el("div", { class: "queue-item-msg is-error", text: t("queue.item_error", { error: localizedErr }) })
+          : item.message && el("div", {
+              class: "queue-item-msg",
+              text: item.stage ? t("queue.stage_message", { stage: item.stage, message: item.message }) : item.message,
+            }),
       ),
       el("span", { class: `queue-status-badge status-${item.status}`, text: badgeLabel }),
       el("div", { class: "queue-item-actions" },
-        iconBtn("↑", "Nach oben verschieben", item.status !== "pending" || idx === firstPending, () => queueAction("/api/queue/reorder", { url: item.url, direction: "up" })),
-        iconBtn("↓", "Nach unten verschieben", item.status !== "pending" || idx === lastPending, () => queueAction("/api/queue/reorder", { url: item.url, direction: "down" })),
-        iconBtn("×", "Aus Warteschlange entfernen", item.status === "running", () => queueAction("/api/queue/remove", { urls: [item.url] }, true)),
+        iconBtn("↑", t("common.move_up"), item.status !== "pending" || idx === firstPending, () => queueAction("/api/queue/reorder", { url: item.url, direction: "up" })),
+        iconBtn("↓", t("common.move_down"), item.status !== "pending" || idx === lastPending, () => queueAction("/api/queue/reorder", { url: item.url, direction: "down" })),
+        iconBtn("×", t("queue.remove_from_queue"), item.status === "running", () => queueAction("/api/queue/remove", { urls: [item.url] }, true)),
       ),
     ));
   });
@@ -865,7 +1000,7 @@ function syncCheckboxes() {
 
 function syncSelectionUi() {
   const items = [...state.selectedEpisodes.values()].sort((a, b) =>
-    a.anime.toLowerCase().localeCompare(b.anime.toLowerCase(), "de") ||
+    a.anime.toLowerCase().localeCompare(b.anime.toLowerCase(), state.lang) ||
     seasonRank(a.seasonKey) - seasonRank(b.seasonKey) ||
     a.episode - b.episode
   );
@@ -873,10 +1008,16 @@ function syncSelectionUi() {
   const slugs = new Set(items.map((i) => i.slug));
 
   els.selectionJumpBtn.classList.toggle("hidden", count === 0);
-  els.selectionJumpBtn.textContent = `Warteschlange (${count})`;
+  els.selectionJumpBtn.textContent = t("nav.queue_jump", { count });
   els.selectionSection.classList.toggle("hidden", count === 0);
-  els.selectionMeta.textContent = count ? `${count === 1 ? "1 Folge" : `${count} Folgen`} aus ${slugs.size === 1 ? "1 Anime" : `${slugs.size} Animes`} in der Warteschlange` : "";
-  els.selectionPreviewSummary.textContent = count ? `URLs anzeigen (${count})` : "URLs anzeigen";
+  if (count) {
+    const epPart = count === 1 ? t("series.selection_meta_ep_one") : t("series.selection_meta_ep_many", { count });
+    const titlePart = slugs.size === 1 ? t("series.selection_meta_anime_one") : t("series.selection_meta_anime_many", { count: slugs.size });
+    els.selectionMeta.textContent = t("series.selection_meta", { episodes: epPart, titles: titlePart });
+  } else {
+    els.selectionMeta.textContent = "";
+  }
+  els.selectionPreviewSummary.textContent = count ? t("series.show_urls_count", { count }) : t("series.show_urls");
   els.selectionUrlPreview.textContent = items.map((i) => i.url).join("\n");
   els.clearCurrentAnimeBtn.classList.toggle("hidden", !(state.currentSeries && slugs.has(state.currentSeries.slug) && slugs.size > 1));
   syncCheckboxes();
@@ -899,7 +1040,7 @@ function renderSuggestions(items) {
   state.suggestions.forEach((item, idx) => {
     const sub = (item.alternative_titles && item.alternative_titles.length)
       ? item.alternative_titles.join(" · ")
-      : (item.year ? `Jahr: ${item.year}` : item.description);
+      : (item.year ? t("catalog.year", { year: item.year }) : item.description);
     els.suggestionsList.append(el("li", {
       class: "suggestion-item", attrs: { role: "option", "data-index": String(idx) },
       onmousedown: (e) => { e.preventDefault(); openAnime(item.slug); },
@@ -969,7 +1110,7 @@ async function loadBrowse(category = "popular", { refresh = false, append = fals
     renderBrowseSkeleton(12);
     els.browseLoading.classList.remove("hidden");
     els.browseLoadMoreWrap.classList.add("hidden");
-    els.browseMeta.textContent = "Lade...";
+    els.browseMeta.textContent = t("common.loading");
   } else {
     els.browseLoadMoreBtn.disabled = true;
   }
@@ -985,10 +1126,10 @@ async function loadBrowse(category = "popular", { refresh = false, append = fals
     state.browseTotal = data.total ?? state.browseItems.length;
     state.browseHasMore = Boolean(data.has_more);
     els.browseLoading.classList.add("hidden");
-    els.browseMeta.textContent = `${state.browseItems.length} / ${state.browseTotal} Titel`;
+    els.browseMeta.textContent = t("catalog.browse_count", { loaded: state.browseItems.length, total: state.browseTotal });
 
     if (!append && !batch.length) {
-      els.browseGrid.replaceChildren(el("div", { class: "panel", text: "Keine Einträge gefunden." }));
+      els.browseGrid.replaceChildren(el("div", { class: "panel", text: t("catalog.no_entries") }));
     } else {
       batch.forEach((item) => els.browseGrid.append(createPosterCard(item)));
     }
@@ -1007,21 +1148,23 @@ async function runSearch(query, refresh = false) {
   if (!cleaned) return showBrowseView();
   clearBanner();
   closeSuggestions();
+  state.lastSearchQuery = cleaned;
   els.browseSection.classList.add("hidden");
   els.detailSection.classList.add("hidden");
   els.resultsSection.classList.remove("hidden");
-  els.resultsHeading.textContent = `Suchergebnisse für „${cleaned}“`;
-  els.resultsMeta.textContent = "Suche läuft...";
+  els.resultsHeading.textContent = t("catalog.results_heading", { query: cleaned });
+  els.resultsMeta.textContent = t("catalog.searching");
   els.resultsList.replaceChildren();
 
   try {
     const data = await api("/api/search", { params: { q: cleaned, refresh: refresh ? "1" : "0" } });
     const results = data.results || [];
     state.results = results;
-    const srcLabel = { suggest: "Schnellsuche", ajax: "Schnellsuche", catalog_fallback: "A-Z Katalog" }[data.source] || "Suche";
-    els.resultsMeta.textContent = `${results.length} Treffer (${srcLabel})`;
+    state.resultsSource = data.source || "search";
+    const srcLabel = t(`catalog.source_${state.resultsSource}`);
+    els.resultsMeta.textContent = t("catalog.results_meta", { count: results.length, source: srcLabel });
     if (!results.length) {
-      els.resultsList.append(el("div", { class: "panel", text: "Kein passender Titel gefunden." }));
+      els.resultsList.append(el("div", { class: "panel", text: t("catalog.no_matches") }));
       return;
     }
     results.forEach((item) => els.resultsList.append(createPosterCard(item)));
@@ -1041,8 +1184,8 @@ async function openAnime(slug, refresh = false) {
   els.resultsSection.classList.add("hidden");
   els.detailSection.classList.remove("hidden");
   els.backToResultsBtn.classList.toggle("hidden", false);
-  els.backToResultsBtn.textContent = state.results.length > 0 ? "← Ergebnisse" : "← Katalog";
-  els.seriesTitle.textContent = "Lade Anime...";
+  els.backToResultsBtn.textContent = state.results.length > 0 ? t("catalog.back_results") : t("catalog.back_catalog");
+  els.seriesTitle.textContent = t("series.loading");
   els.episodesLoading.classList.remove("hidden");
   els.episodesTable.classList.add("hidden");
   els.episodesEmpty.classList.add("hidden");
@@ -1080,11 +1223,11 @@ function renderHero(s) {
   els.seriesExternalLink.href = s.url || `${effectiveBaseUrl()}/anime/stream/${s.slug}`;
   const alts = s.alternative_titles || [];
   els.seriesAltTitles.classList.toggle("hidden", alts.length === 0);
-  els.seriesAltTitles.textContent = alts.length ? `Auch bekannt als: ${alts.join(" · ")}` : "";
+  els.seriesAltTitles.textContent = alts.length ? t("series.alt_titles", { titles: alts.join(" · ") }) : "";
 
   if (s.cover_path) {
     els.seriesCover.src = buildApiUrl("/api/cover", { path: s.cover_path });
-    els.seriesCover.alt = `Cover für ${s.title}`;
+    els.seriesCover.alt = t("series.cover_alt_for", { title: s.title });
     els.seriesCover.classList.remove("hidden");
     els.seriesCoverPlaceholder.classList.add("hidden");
     els.seriesCover.onerror = () => {
@@ -1097,13 +1240,25 @@ function renderHero(s) {
   }
 
   const sc = (s.seasons || []).length;
-  const meta = [s.years, sc === 1 ? "1 Staffel" : `${sc} Staffeln`, s.has_movies && "Filme verfügbar"].filter(Boolean);
+  const meta = [
+    s.years,
+    sc === 1 ? t("series.season_one") : t("series.season_many", { count: sc }),
+    s.has_movies && t("series.movies_available"),
+  ].filter(Boolean);
   if (s.rating) {
-    meta.push(s.rating.label ? `Bewertung: ${s.rating.label}` : `Bewertung: ${s.rating.value}/5${s.rating.count ? ` (${s.rating.count})` : ""}`);
+    if (s.rating.percent && s.rating.count) {
+      meta.push(t("series.rating_label", { label: t("series.rating_detail", { percent: s.rating.percent, count: s.rating.count }) }));
+    } else if (s.rating.label) {
+      meta.push(t("series.rating_label", { label: s.rating.label }));
+    } else if (s.rating.value != null) {
+      meta.push(s.rating.count
+        ? t("series.rating_value_count", { value: s.rating.value, count: s.rating.count })
+        : t("series.rating_value", { value: s.rating.value }));
+    }
   }
   els.seriesMetaBadges.replaceChildren(...meta.map((text) => el("span", { class: "meta-pill", text })));
   els.seriesGenres.replaceChildren(...(s.genres || []).map((text) => el("span", { class: "genre-pill", text })));
-  els.seriesDescription.textContent = s.description || "Keine Beschreibung vorhanden.";
+  els.seriesDescription.textContent = s.description || t("series.no_description");
 }
 
 async function ensureSeason(slug, seasonKey, refresh = false) {
@@ -1164,17 +1319,25 @@ function renderMatrix() {
     const loading = state.loadingSeasonChecks.has(key);
     const sel = countSelected(s.slug, key);
     const total = cached ? (cached.episodes || []).length : 0;
+    const label = seasonLabel(key);
 
     const cb = el("input", {
       type: "checkbox", class: "select-checkbox", disabled: loading,
       checked: Boolean(cached && total > 0 && sel === total),
-      attrs: { "aria-label": `${seasonLabel(key)} auswählen` },
+      attrs: { "aria-label": t("series.select_season_aria", { label }) },
       onclick: (e) => e.stopPropagation(),
       onchange: () => toggleSeasonSelection(key, cb.checked),
     });
     cb.indeterminate = sel > 0 && !(cached && total > 0 && sel === total);
 
     const langEntries = cached ? Object.entries(cached.language_counts || {}) : [];
+    const countText = loading
+      ? t("common.loading")
+      : (cached
+          ? (isMovieKey(key)
+              ? t("series.count_movies", { count: cached.episode_count })
+              : t("series.count_episodes", { count: cached.episode_count }))
+          : t("series.not_loaded"));
     const card = el("div", {
       class: `matrix-item${key === state.activeSeasonKey ? " active" : ""}`,
       attrs: { role: "button", tabindex: "0" },
@@ -1183,13 +1346,13 @@ function renderMatrix() {
     },
       el("div", { class: "matrix-item-top" },
         el("div", { class: "matrix-item-left" },
-          el("label", { class: "matrix-check-label", title: `${seasonLabel(key)} komplett auswählen`, onclick: (e) => e.stopPropagation() }, cb, el("span", { class: "matrix-item-name", text: seasonLabel(key) })),
+          el("label", { class: "matrix-check-label", title: t("series.select_season_title", { label }), onclick: (e) => e.stopPropagation() }, cb, el("span", { class: "matrix-item-name", text: label })),
           sel > 0 && el("span", { class: "matrix-item-selected", text: cached ? `${sel}/${total}` : String(sel) }),
         ),
-        el("span", { class: "matrix-item-count", text: loading ? "lädt..." : (cached ? `${cached.episode_count} ${isMovieKey(key) ? "Filme" : "Folgen"}` : "noch nicht geladen") }),
+        el("span", { class: "matrix-item-count", text: countText }),
       ),
       el("div", { class: "matrix-item-langs" },
-        cached && (langEntries.length ? langEntries.map(([c, n]) => langBadge(langDesc(c), n)) : el("span", { class: "matrix-item-count", text: "Keine Sprachinfos" })),
+        cached && (langEntries.length ? langEntries.map(([c, n]) => langBadge(langDesc(c), n)) : el("span", { class: "matrix-item-count", text: t("series.no_lang_info") })),
       ),
     );
     els.availabilityMatrix.append(card);
@@ -1249,11 +1412,12 @@ function renderEpisodes(data) {
     onclick: () => { state.langFilter = code; renderEpisodes(data); },
   });
   els.languageFilters.replaceChildren(
-    chip("all", `Alle (${data.episode_count})`),
+    chip("all", t("series.all_filter", { count: data.episode_count })),
     ...[...langs.values()].map((l) => chip(l.code, `${l.label} (${(data.language_counts && data.language_counts[l.code]) || 0})`)),
   );
+  const sLabel = seasonLabel(String(data.season || state.activeSeasonKey || "1"));
   els.seasonSummary.replaceChildren(
-    el("span", { text: `${data.label}: ${data.episode_count} Einträge` }),
+    el("span", { text: t("series.season_summary", { label: sLabel, count: data.episode_count }) }),
     ...[...langs.values()].map((l) => langBadge(l, (data.language_counts && data.language_counts[l.code]) || 0)),
   );
 
@@ -1275,7 +1439,7 @@ function renderEpisodes(data) {
     const selected = state.selectedEpisodes.has(ep.url);
     const cb = el("input", {
       type: "checkbox", class: "select-checkbox", checked: selected,
-      attrs: { "aria-label": `Folge ${ep.number} auswählen` },
+      attrs: { "aria-label": t("series.select_episode_aria", { number: ep.number }) },
       onchange: () => cb.checked && s
         ? queueAction("/api/queue/items", { items: [makeItem(s, activeKey, ep)] }, true)
         : queueAction("/api/queue/remove", { urls: [ep.url] }, true),
@@ -1285,7 +1449,7 @@ function renderEpisodes(data) {
       el("td", { class: "col-num", text: String(ep.number) }),
       el("td", {}, el("div", { class: "ep-title-de", text: ep.title_de }), ep.title_en && el("div", { class: "ep-title-en", text: ep.title_en })),
       el("td", {}, el("div", { class: "ep-langs-cell" },
-        ep.languages && ep.languages.length ? ep.languages.map((l) => langBadge(l)) : el("span", { class: "matrix-item-count", text: "Keine Sprachinfos" }),
+        ep.languages && ep.languages.length ? ep.languages.map((l) => langBadge(l)) : el("span", { class: "matrix-item-count", text: t("series.no_lang_info") }),
       )),
     ));
   });
@@ -1306,7 +1470,7 @@ async function scanAllSeasons() {
   const update = (vis) => {
     els.scanProgressWrap.classList.toggle("hidden", !vis);
     els.scanProgressFill.style.width = `${keys.length ? Math.round((done / keys.length) * 100) : 0}%`;
-    els.scanProgressText.textContent = `Prüfe ${done}/${keys.length} Staffeln...`;
+    els.scanProgressText.textContent = t("series.checking_seasons", { done, total: keys.length });
   };
   update(true);
 
@@ -1336,6 +1500,10 @@ async function scanAllSeasons() {
 }
 
 function wireEvents() {
+  els.langBtnEn.addEventListener("click", () => loadTranslations("en"));
+  els.langBtnDe.addEventListener("click", () => loadTranslations("de"));
+  els.settingUiLanguage.addEventListener("change", () => loadTranslations(els.settingUiLanguage.value));
+
   els.searchForm.addEventListener("submit", (e) => { e.preventDefault(); runSearch(els.searchInput.value); });
   els.searchInput.addEventListener("input", () => {
     clearTimeout(state.debounceTimer);
@@ -1384,7 +1552,7 @@ function wireEvents() {
       const data = await api("/api/settings");
       state.settingsStatus = data.status ?? null;
       renderStatusCard(state.settingsStatus);
-      setSettingsFeedback("System-Status aktualisiert.", "info");
+      setSettingsFeedback(t("settings.status_refreshed"), "info");
     } catch (err) { setSettingsFeedback(err.message, "error"); }
   });
   els.settingsAddHosterBtn.addEventListener("click", addHoster);
@@ -1404,9 +1572,9 @@ function wireEvents() {
     state.seasonCache.clear();
     try {
       await api("/api/cache/clear", { method: "POST" });
-      els.cacheFeedback.textContent = "Cache geleert";
+      els.cacheFeedback.textContent = t("common.cache_cleared");
       setTimeout(() => { els.cacheFeedback.textContent = ""; }, 2500);
-    } catch { els.cacheFeedback.textContent = "Fehler"; }
+    } catch { els.cacheFeedback.textContent = t("common.cache_error"); }
   });
 
   els.backToResultsBtn.addEventListener("click", () => {
@@ -1418,6 +1586,7 @@ function wireEvents() {
   els.resultsBackBrowseBtn.addEventListener("click", () => {
     els.searchInput.value = "";
     state.results = [];
+    state.lastSearchQuery = "";
     showBrowseView();
   });
   els.browseTabPopular.addEventListener("click", () => loadBrowse("popular"));
@@ -1458,6 +1627,15 @@ async function init() {
   const params = new URLSearchParams(window.location.search);
   if (params.get("embed") === "1") document.body.classList.add("embed-mode");
   state.baseUrl = localStorage.getItem(STORAGE_KEY_BASE_URL) || "";
+  const storedLang = localStorage.getItem(STORAGE_KEY_LANG);
+  const initialLang = params.get("lang") || storedLang || "en";
+
+  try {
+    await loadTranslations(initialLang, { rerender: false });
+  } catch {
+    state.lang = "en";
+  }
+
   try {
     const health = await api("/api/health");
     if (health && health.default_base_url) state.defaultBaseUrl = health.default_base_url;

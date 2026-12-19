@@ -12,6 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from i18n import t
 from src.config import AppConfig, build_episode_output_path
 from src.downloader import detect_downloader_status, download_stream
 from src.pipeline import EpisodePipeline
@@ -50,99 +51,147 @@ def build_ui_status(
     if effective_cfg.downloader_backend == "yt-dlp":
         downloader_ok = has_yt_dlp
         active_dl_backend = "yt-dlp" if has_yt_dlp else None
-        dl_detail = (
-            "Python-API"
-            if downloader.yt_dlp_python
-            else (str(downloader.yt_dlp_cli) if downloader.yt_dlp_cli else "pip install yt-dlp")
-        )
+        if downloader.yt_dlp_python:
+            dl_detail_key = "status.detail.yt_dlp_python"
+            dl_detail_params: dict[str, Any] = {}
+            dl_detail = t(dl_detail_key, "en")
+        elif downloader.yt_dlp_cli:
+            dl_detail_key = "status.detail.cli_path"
+            dl_detail_params = {"path": str(downloader.yt_dlp_cli)}
+            dl_detail = str(downloader.yt_dlp_cli)
+        else:
+            dl_detail_key = None
+            dl_detail_params = {}
+            dl_detail = "pip install yt-dlp"
     elif effective_cfg.downloader_backend == "ffmpeg":
         downloader_ok = downloader.ffmpeg_path is not None
         active_dl_backend = "ffmpeg" if downloader_ok else None
+        dl_detail_key = None
+        dl_detail_params = {}
         dl_detail = str(downloader.ffmpeg_path) if downloader_ok else "winget install Gyan.FFmpeg"
     else:
         downloader_ok = downloader.available_backend is not None
         active_dl_backend = downloader.available_backend
-        if has_yt_dlp:
-            dl_detail = (
-                "yt-dlp Python-API"
-                if downloader.yt_dlp_python
-                else f"yt-dlp CLI ({downloader.yt_dlp_cli})"
-            )
+        if downloader.yt_dlp_python:
+            dl_detail_key = "status.detail.yt_dlp_python_installed"
+            dl_detail_params = {}
+            dl_detail = "yt-dlp Python API"
+        elif downloader.yt_dlp_cli:
+            dl_detail_key = "status.detail.yt_dlp_cli"
+            dl_detail_params = {"path": str(downloader.yt_dlp_cli)}
+            dl_detail = t(dl_detail_key, "en", **dl_detail_params)
         elif downloader.ffmpeg_path is not None:
-            dl_detail = f"FFmpeg-Fallback ({downloader.ffmpeg_path})"
+            dl_detail_key = "status.detail.ffmpeg_fallback"
+            dl_detail_params = {"path": str(downloader.ffmpeg_path)}
+            dl_detail = t(dl_detail_key, "en", **dl_detail_params)
         else:
-            dl_detail = "Weder yt-dlp noch FFmpeg gefunden"
+            dl_detail_key = "status.detail.no_downloader"
+            dl_detail_params = {}
+            dl_detail = t(dl_detail_key, "en")
 
     if effective_cfg.merger_backend == "mkvmerge":
         merger_ok = merger_env.mkvmerge_available
         active_merger_backend = "mkvmerge" if merger_ok else None
-        merger_detail = (
-            str(merger_env.paths.mkvmerge)
-            if merger_ok
-            else "MKVToolNix fehlt (winget install MoritzBunkus.MKVToolNix)"
-        )
+        if merger_ok:
+            merger_detail_key: str | None = None
+            merger_detail_params: dict[str, Any] = {}
+            merger_detail = str(merger_env.paths.mkvmerge)
+        else:
+            merger_detail_key = "status.detail.mkvtoolnix_missing"
+            merger_detail_params = {}
+            merger_detail = t(merger_detail_key, "en")
     elif effective_cfg.merger_backend == "ffmpeg":
         merger_ok = ffmpeg_ready
         active_merger_backend = "ffmpeg" if merger_ok else None
-        merger_detail = (
-            str(merger_env.paths.ffmpeg)
-            if merger_ok
-            else "FFmpeg/FFprobe fehlt (winget install Gyan.FFmpeg)"
-        )
+        if merger_ok:
+            merger_detail_key = None
+            merger_detail_params = {}
+            merger_detail = str(merger_env.paths.ffmpeg)
+        else:
+            merger_detail_key = "status.detail.ffmpeg_missing"
+            merger_detail_params = {}
+            merger_detail = t(merger_detail_key, "en")
     else:
         merger_ok = merger_env.recommended_backend is not None
         active_merger_backend = merger_env.recommended_backend
-        merger_detail = (
-            f"Empfohlenes Backend: {merger_env.recommended_backend}"
-            if merger_ok
-            else "Weder mkvmerge noch FFmpeg/FFprobe gefunden"
-        )
+        if merger_ok:
+            merger_detail_key = "status.detail.recommended_backend"
+            merger_detail_params = {"backend": merger_env.recommended_backend}
+            merger_detail = t(merger_detail_key, "en", **merger_detail_params)
+        else:
+            merger_detail_key = "status.detail.no_merger"
+            merger_detail_params = {}
+            merger_detail = t(merger_detail_key, "en")
 
-    yt_dlp_detail = (
-        "Python-API installiert"
-        if downloader.yt_dlp_python
-        else (
-            f"CLI: {downloader.yt_dlp_cli}"
-            if downloader.yt_dlp_cli is not None
-            else "pip install yt-dlp"
-        )
-    )
+    if downloader.yt_dlp_python:
+        yt_dlp_detail_key: str | None = "status.detail.yt_dlp_python_installed"
+        yt_dlp_detail_params: dict[str, Any] = {}
+        yt_dlp_detail = t(yt_dlp_detail_key, "en")
+    elif downloader.yt_dlp_cli is not None:
+        yt_dlp_detail_key = "status.detail.cli_path"
+        yt_dlp_detail_params = {"path": str(downloader.yt_dlp_cli)}
+        yt_dlp_detail = t(yt_dlp_detail_key, "en", **yt_dlp_detail_params)
+    else:
+        yt_dlp_detail_key = None
+        yt_dlp_detail_params = {}
+        yt_dlp_detail = "pip install yt-dlp"
 
     return {
         "ok": browser_ok and downloader_ok and merger_ok,
         "browser": {
             "available": browser_ok,
-            "status": "Bereit" if browser_ok else "Fehlt",
+            "status_key": "status.ready" if browser_ok else "status.missing",
+            "status": t("status.ready" if browser_ok else "status.missing", "en"),
             "path": browser_path,
             "error": browser_error,
         },
         "downloader": {
             "available": downloader_ok,
-            "status": "Bereit" if downloader_ok else "Fehlt",
+            "status_key": "status.ready" if downloader_ok else "status.missing",
+            "status": t("status.ready" if downloader_ok else "status.missing", "en"),
             "backend": active_dl_backend,
+            "detail_key": dl_detail_key,
+            "detail_params": dl_detail_params,
             "detail": dl_detail,
         },
         "yt_dlp": {
             "available": has_yt_dlp,
-            "status": (
-                "Bereit"
+            "status_key": (
+                "status.ready"
                 if has_yt_dlp
-                else ("Fehlt" if effective_cfg.downloader_backend == "yt-dlp" else "Optional")
+                else ("status.missing" if effective_cfg.downloader_backend == "yt-dlp" else "status.optional")
             ),
+            "status": t(
+                "status.ready"
+                if has_yt_dlp
+                else ("status.missing" if effective_cfg.downloader_backend == "yt-dlp" else "status.optional"),
+                "en",
+            ),
+            "detail_key": yt_dlp_detail_key,
+            "detail_params": yt_dlp_detail_params,
             "detail": yt_dlp_detail,
         },
         "merger": {
             "available": merger_ok,
-            "status": "Bereit" if merger_ok else "Fehlt",
+            "status_key": "status.ready" if merger_ok else "status.missing",
+            "status": t("status.ready" if merger_ok else "status.missing", "en"),
             "backend": active_merger_backend,
+            "detail_key": merger_detail_key,
+            "detail_params": merger_detail_params,
             "detail": merger_detail,
         },
         "mkvmerge": {
             "available": merger_env.mkvmerge_available,
-            "status": (
-                "Bereit"
+            "status_key": (
+                "status.ready"
                 if merger_env.mkvmerge_available
-                else ("Fehlt" if effective_cfg.merger_backend == "mkvmerge" else "Optional")
+                else ("status.missing" if effective_cfg.merger_backend == "mkvmerge" else "status.optional")
+            ),
+            "status": t(
+                "status.ready"
+                if merger_env.mkvmerge_available
+                else ("status.missing" if effective_cfg.merger_backend == "mkvmerge" else "status.optional"),
+                "en",
             ),
             "version": merger_env.paths.mkvmerge_version,
             "path": str(merger_env.paths.mkvmerge) if merger_env.paths.mkvmerge else None,
@@ -150,10 +199,13 @@ def build_ui_status(
         },
         "ffmpeg": {
             "available": ffmpeg_ready,
-            "status": "Bereit" if ffmpeg_ready else "Fehlt",
+            "status_key": "status.ready" if ffmpeg_ready else "status.missing",
+            "status": t("status.ready" if ffmpeg_ready else "status.missing", "en"),
             "version": merger_env.paths.ffmpeg_version,
             "path": str(merger_env.paths.ffmpeg) if merger_env.paths.ffmpeg else None,
-            "detail": None if ffmpeg_ready else "FFmpeg/FFprobe fehlt (winget install Gyan.FFmpeg)",
+            "detail_key": None if ffmpeg_ready else "status.detail.ffmpeg_missing",
+            "detail_params": {},
+            "detail": None if ffmpeg_ready else t("status.detail.ffmpeg_missing", "en"),
         },
     }
 
@@ -212,25 +264,25 @@ def check_preflight(config: AppConfig | None = None) -> dict[str, Any]:
     else:
         merger_ok = merger_env.recommended_backend is not None
 
-    lines = ["=== MaLoader System-Check ==="]
+    lines = ["=== MaLoader System Check ==="]
     if browser_ok:
-        lines.append(f"[OK]     Browser (Extractor): {browser_path}")
+        lines.append(f"[OK]      Browser (Extractor): {browser_path}")
     else:
-        lines.append(f"[FEHLT]  Browser (Extractor): {browser_error}")
+        lines.append(f"[MISSING] Browser (Extractor): {browser_error}")
 
     if downloader_ok:
         if downloader.yt_dlp_python or downloader.yt_dlp_cli is not None:
-            detail = "yt-dlp Python-API" if downloader.yt_dlp_python else f"yt-dlp CLI ({downloader.yt_dlp_cli})"
-            lines.append(f"[OK]     Downloader:          {detail}")
+            detail = "yt-dlp Python API" if downloader.yt_dlp_python else f"yt-dlp CLI ({downloader.yt_dlp_cli})"
+            lines.append(f"[OK]      Downloader:          {detail}")
         else:
             lines.append(
-                f"[OK]     Downloader:          ffmpeg-Fallback ({downloader.ffmpeg_path}) "
-                "[Tipp: 'pip install yt-dlp' für beste Kompatibilität]"
+                f"[OK]      Downloader:          ffmpeg fallback ({downloader.ffmpeg_path}) "
+                "[Tip: 'pip install yt-dlp' for best compatibility]"
             )
     else:
         lines.append(
-            "[FEHLT]  Downloader:          Weder yt-dlp ('pip install yt-dlp') "
-            "noch FFmpeg ('winget install Gyan.FFmpeg') gefunden."
+            "[MISSING] Downloader:          Neither yt-dlp ('pip install yt-dlp') "
+            "nor FFmpeg ('winget install Gyan.FFmpeg') was found."
         )
 
     if merger_ok:
@@ -239,14 +291,14 @@ def check_preflight(config: AppConfig | None = None) -> dict[str, Any]:
             if cfg.merger_backend == "mkvmerge"
             else ("ffmpeg" if cfg.merger_backend == "ffmpeg" else merger_env.recommended_backend)
         )
-        lines.append(f"[OK]     MKV-Merger:          {active}")
+        lines.append(f"[OK]      MKV Merger:          {active}")
     else:
-        lines.append(f"[FEHLT]  MKV-Merger:          {merger_env.install_hints}")
+        lines.append(f"[MISSING] MKV Merger:          {merger_env.install_hints}")
 
-    lines.append(f"[INFO]   Download-Ordner:     {cfg.download_dir}")
+    lines.append(f"[INFO]    Download folder:     {cfg.download_dir}")
     lines.append(
-        f"[INFO]   Sprachen:            {', '.join(cfg.preferred_languages)} "
-        f"(Merge: {'an' if cfg.merge_languages else 'aus'})"
+        f"[INFO]    Languages:           {', '.join(cfg.preferred_languages)} "
+        f"(Merge: {'on' if cfg.merge_languages else 'off'})"
     )
 
     ready = browser_ok and downloader_ok and merger_ok
@@ -287,74 +339,74 @@ def build_parser() -> argparse.ArgumentParser:
     defaults = AppConfig()
     parser = argparse.ArgumentParser(
         prog="maloader",
-        description="Startet die MaLoader-UI mit integriertem Resolver, Extractor, Downloader und MKV-Merger.",
+        description="Start the MaLoader UI with integrated resolver, extractor, downloader, and MKV merger.",
     )
-    parser.add_argument("--host", default=defaults.host, help=f"Bind-Host (Standard: {defaults.host})")
-    parser.add_argument("--port", type=int, default=defaults.port, help=f"Port (Standard: {defaults.port})")
+    parser.add_argument("--host", default=defaults.host, help=f"Bind host (default: {defaults.host})")
+    parser.add_argument("--port", type=int, default=defaults.port, help=f"Port (default: {defaults.port})")
     parser.add_argument(
         "--base-url",
         default=defaults.base_url,
-        help=f"Standard-Basis-URL für die UI (Standard: {defaults.base_url})",
+        help=f"Default base URL for the UI (default: {defaults.base_url})",
     )
     parser.add_argument(
         "--no-browser",
         action="store_true",
-        help="Browser beim Start nicht automatisch öffnen.",
+        help="Do not automatically open the browser on startup.",
     )
     parser.add_argument(
         "-o",
         "--output-dir",
         type=Path,
         default=defaults.download_dir,
-        help=f"Zielordner für fertige MKV-Dateien (Standard: {defaults.download_dir})",
+        help=f"Output directory for finished MKV files (default: {defaults.download_dir})",
     )
     parser.add_argument(
         "--languages",
         default=",".join(defaults.preferred_languages),
-        help="Kommagetrennte Sprachpriorität (z. B. ger-dub,eng-dub,ger-sub).",
+        help="Comma-separated language priority (e.g. ger-dub,eng-dub,ger-sub).",
     )
     parser.add_argument(
         "--single-language",
         action="store_true",
-        help="Nur die erste passende Sprache herunterladen (kein Multi-Audio-Merge).",
+        help="Download only the first matching language (disable multi-audio merge).",
     )
     parser.add_argument(
         "--downloader",
         choices=("auto", "yt-dlp", "ffmpeg"),
         default=defaults.downloader_backend,
-        help="Download-Backend (Standard: auto).",
+        help="Download backend (default: auto).",
     )
     parser.add_argument(
         "--merger-backend",
         choices=("auto", "mkvmerge", "ffmpeg"),
         default=defaults.merger_backend,
-        help="MKV-Merger-Backend (Standard: auto).",
+        help="MKV merger backend (default: auto).",
     )
     parser.add_argument(
         "--timeout",
         type=float,
         default=defaults.extractor_timeout,
-        help=f"Stream-Extractor-Timeout je Hoster in Sekunden (Standard: {defaults.extractor_timeout}).",
+        help=f"Stream extractor timeout per hoster in seconds (default: {defaults.extractor_timeout}).",
     )
     parser.add_argument(
         "--headed",
         action="store_true",
-        help="Extractor-Browser sichtbar statt headless starten.",
+        help="Launch the extractor browser visibly instead of headless.",
     )
     parser.add_argument(
         "--keep-temp",
         action="store_true",
-        help="Temporäre Einzeldateien nach dem Merge behalten.",
+        help="Keep temporary single-language files after merging.",
     )
     parser.add_argument(
         "--no-overwrite",
         action="store_true",
-        help="Bereits vorhandene fertige MKV-Dateien überspringen.",
+        help="Skip already existing output MKV files.",
     )
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Nur System-Check (Browser, Downloader, MKV-Merger) ausführen und beenden.",
+        help="Run only the system check (browser, downloader, MKV merger) and exit.",
     )
     return parser
 

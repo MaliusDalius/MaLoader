@@ -1,26 +1,47 @@
 from __future__ import annotations
 
 import copy
+import logging
 import math
+import sys
 import threading
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+
+from i18n import DEFAULT_LANG, AppError, AppValueError, normalize_lang, t
+
+logger = logging.getLogger(__name__)
 
 
 def validate_http_url(raw: Any) -> str:
     if not isinstance(raw, str):
-        raise ValueError("URL muss eine Zeichenkette sein.")
+        raise AppValueError(
+            "errors.queue.url_not_str",
+            "URL must be a string.",
+        )
     cleaned = raw.strip()
     parsed = urlparse(cleaned)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError(f"Ungültige URL: {raw!r}")
+        raise AppValueError(
+            "errors.queue.invalid_url",
+            f"Invalid URL: {raw!r}",
+            {"url": repr(raw)},
+        )
     return cleaned
 
 
 def _normalize_item(raw: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(raw, dict):
-        raise ValueError("Jeder Warteschlangen-Eintrag muss ein Objekt sein.")
+        raise AppValueError(
+            "errors.queue.item_not_object",
+            "Each queue entry must be an object.",
+        )
 
     episode = raw.get("episode")
     if isinstance(episode, bool) or not isinstance(episode, (int, type(None))):
@@ -31,7 +52,7 @@ def _normalize_item(raw: dict[str, Any]) -> dict[str, Any]:
 
     season_key = str(raw.get("seasonKey") or raw.get("season") or "")
     default_label = (
-        "Filme" if season_key in {"0", "filme"} else (f"Staffel {season_key}" if season_key else "")
+        "Movies" if season_key.lower() in {"0", "filme", "movies"} else (f"Season {season_key}" if season_key else "")
     )
     languages = raw.get("languages")
 
@@ -50,17 +71,28 @@ def _normalize_item(raw: dict[str, Any]) -> dict[str, Any]:
         "stage": "",
         "message": "",
         "error": "",
+        "error_code": "",
+        "error_params": {},
     }
 
 
-def _interpret_result(result: Any) -> tuple[bool, str, str]:
+def _interpret_result(result: Any, lang: str = DEFAULT_LANG) -> tuple[bool, str, str, str, dict[str, Any]]:
+    """Return ``(is_error, message, error_msg, error_code, error_params)``."""
     if isinstance(result, dict):
         if result.get("ok") is False:
-            return True, "", str(result.get("error") or result.get("message") or "Fehler im Handler")
-        return False, str(result.get("message") or "Verarbeitet"), ""
+            err_code = str(result.get("error_code") or "")
+            err_params = result.get("error_params")
+            params = dict(err_params) if isinstance(err_params, dict) else {}
+            err_msg = str(
+                result.get("error")
+                or result.get("message")
+                or (t(err_code, lang=lang, **params) if err_code else t("errors.handler_failed", lang=lang))
+            )
+            return True, "", err_msg, err_code, params
+        return False, str(result.get("message") or t("queue.processed_default", lang=lang)), "", "", {}
     if isinstance(result, str) and result.strip():
-        return False, result.strip(), ""
-    return False, "Verarbeitet", ""
+        return False, result.strip(), "", "", {}
+    return False, t("queue.processed_default", lang=lang), "", "", {}
 
 
 class QueueManager:
@@ -68,13 +100,23 @@ class QueueManager:
         self,
         handler: Callable[[str, dict[str, Any]], Any],
         settings_provider: Callable[[], dict[str, Any]] | None = None,
+        lang_provider: Callable[[], str] | None = None,
     ) -> None:
         self._handler = handler
         self._settings_provider = settings_provider
+        self._lang_provider = lang_provider
         self._lock = threading.Lock()
         self._items: list[dict[str, Any]] = []
         self._running = False
         self._stop_requested = False
+
+    def _active_lang(self) -> str:
+        if self._lang_provider is None:
+            return DEFAULT_LANG
+        try:
+            return normalize_lang(self._lang_provider())
+        except Exception:
+            return DEFAULT_LANG
 
     def _snapshot(self) -> dict[str, Any]:
         counts = {"pending": 0, "running": 0, "done": 0, "error": 0}
@@ -112,7 +154,10 @@ class QueueManager:
 
     def add_items(self, raw_items: list[dict[str, Any]]) -> dict[str, Any]:
         if not isinstance(raw_items, list):
-            raise ValueError("Feld 'items' muss eine Liste von Objekten sein.")
+            raise AppValueError(
+                "errors.queue.items_not_list",
+                "Field 'items' must be a list of objects.",
+            )
         normalized = [_normalize_item(entry) for entry in raw_items]
         with self._lock:
             existing = {item["url"] for item in self._items}
@@ -124,7 +169,10 @@ class QueueManager:
 
     def remove_urls(self, urls: list[str]) -> dict[str, Any]:
         if not isinstance(urls, list) or not all(isinstance(u, str) for u in urls):
-            raise ValueError("Feld 'urls' muss eine Liste von URL-Zeichenketten sein.")
+            raise AppValueError(
+                "errors.queue.urls_not_list",
+                "Field 'urls' must be a list of URL strings.",
+            )
         targets = {u.strip() for u in urls if u.strip()}
         with self._lock:
             self._items = [
@@ -136,7 +184,10 @@ class QueueManager:
         cleaned_url = validate_http_url(url)
         step = {"up": -1, "down": 1}.get((direction or "").strip().lower())
         if step is None:
-            raise ValueError("Richtung muss 'up' oder 'down' sein.")
+            raise AppValueError(
+                "errors.queue.invalid_direction",
+                "Direction must be 'up' or 'down'.",
+            )
 
         with self._lock:
             idx = next((i for i, it in enumerate(self._items) if it["url"] == cleaned_url), None)
@@ -177,7 +228,10 @@ class QueueManager:
         clamped: float | None = None
         if progress is not None:
             if isinstance(progress, bool) or not isinstance(progress, (int, float)) or not math.isfinite(progress):
-                raise ValueError("Fortschritt ('progress') muss eine Zahl zwischen 0 und 100 sein.")
+                raise AppValueError(
+                    "errors.queue.invalid_progress",
+                    "Progress ('progress') must be a number between 0 and 100.",
+                )
             clamped = round(max(0.0, min(100.0, float(progress))), 1)
 
         with self._lock:
@@ -195,13 +249,24 @@ class QueueManager:
         with self._lock:
             for item in self._items:
                 if item["status"] == "error":
-                    item.update(status="pending", progress=0.0, stage="", error="", message="")
+                    item.update(
+                        status="pending",
+                        progress=0.0,
+                        stage="",
+                        error="",
+                        error_code="",
+                        error_params={},
+                        message="",
+                    )
             return self._snapshot()
 
     def clear(self, scope: str = "all") -> dict[str, Any]:
         cleaned = (scope or "all").strip().lower()
         if cleaned not in {"all", "done"}:
-            raise ValueError("Ungültiger Bereich (erwartet 'all' oder 'done').")
+            raise AppValueError(
+                "errors.queue.invalid_scope",
+                "Invalid scope (expected 'all' or 'done').",
+            )
         keep_check = (lambda it: it["status"] != "done") if cleaned == "done" else (lambda it: it["status"] == "running")
         with self._lock:
             self._items = [item for item in self._items if keep_check(item)]
@@ -217,9 +282,20 @@ class QueueManager:
                     self._running = False
                     self._stop_requested = False
                     return
-                target.update(status="running", progress=0.0, stage="", error="", message="")
+                target.update(
+                    status="running",
+                    progress=0.0,
+                    stage="",
+                    error="",
+                    error_code="",
+                    error_params={},
+                    message="",
+                )
                 url = target["url"]
                 item_snapshot = copy.deepcopy(target)
+
+            active_lang = self._active_lang()
+            item_snapshot["lang"] = active_lang
 
             if self._settings_provider is not None:
                 item_snapshot["settings"] = copy.deepcopy(self._settings_provider())
@@ -235,14 +311,48 @@ class QueueManager:
             item_snapshot["report_progress"] = _report
 
             try:
-                is_error, message, error_msg = _interpret_result(self._handler(url, item_snapshot))
-            except Exception as exc:
-                is_error, message, error_msg = True, "", str(exc) or exc.__class__.__name__
+                is_error, message, error_msg, error_code, error_params = _interpret_result(
+                    self._handler(url, item_snapshot),
+                    lang=active_lang,
+                )
+            except AppError as exc:
+                logger.warning("Queue handler failed (%s) for %s: %s", exc.code, url, exc.message)
+                is_error, message, error_msg, error_code, error_params = (
+                    True,
+                    "",
+                    exc.localize(active_lang),
+                    exc.code,
+                    exc.params,
+                )
+            except Exception:
+                logger.exception("Unexpected error in queue handler for %s", url)
+                is_error, message, error_msg, error_code, error_params = (
+                    True,
+                    "",
+                    t("errors.unexpected", lang=active_lang),
+                    "errors.unexpected",
+                    {},
+                )
 
             with self._lock:
                 current = next((it for it in self._items if it["url"] == url), None)
                 if current is not None:
                     if is_error:
-                        current.update(status="error", stage="", message="", error=error_msg)
+                        current.update(
+                            status="error",
+                            stage="",
+                            message="",
+                            error=error_msg,
+                            error_code=error_code,
+                            error_params=error_params,
+                        )
                     else:
-                        current.update(status="done", progress=100.0, stage="", message=message, error="")
+                        current.update(
+                            status="done",
+                            progress=100.0,
+                            stage="",
+                            message=message,
+                            error="",
+                            error_code="",
+                            error_params={},
+                        )

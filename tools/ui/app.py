@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import copy
+import logging
+import sys
 import threading
 import webbrowser
 from collections.abc import Callable
@@ -11,27 +13,28 @@ from urllib.parse import urlparse
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+
+from i18n import DEFAULT_LANG, SUPPORTED_LANGS, AppError, AppValueError, get_catalog, normalize_lang, t
+
 if __package__:
     from .aniworld_client import (
         DEFAULT_BASE_URL,
-        AniworldBlockedError,
         AniworldClient,
-        AniworldNetworkError,
-        AniworldNotFoundError,
     )
     from .queue_manager import QueueManager
     from .settings_manager import SettingsManager
 else:
     from aniworld_client import (
         DEFAULT_BASE_URL,
-        AniworldBlockedError,
         AniworldClient,
-        AniworldNetworkError,
-        AniworldNotFoundError,
     )
     from queue_manager import QueueManager
     from settings_manager import SettingsManager
 
+logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
@@ -40,46 +43,81 @@ def _query_opts() -> tuple[str | None, bool]:
     return request.args.get("base_url"), refresh
 
 
-def _json_dict(error_msg: str = "Erwartet wird ein JSON-Objekt.") -> dict[str, Any]:
+def _json_dict(
+    error_code: str = "errors.validation.expected_json_object",
+    error_msg: str = "Expected a JSON object.",
+) -> dict[str, Any]:
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
-        raise ValueError(error_msg)
+        raise AppValueError(error_code, error_msg)
     return payload
 
 
-def _default_item_handler(url: str, _item: dict[str, Any]) -> dict[str, Any]:
-    print(f"[tools.ui] Kein on_item-Callback registriert (Dry-Run): {url}")
-    return {"ok": True, "message": "Kein Callback registriert (Dry-Run)"}
+def _parse_accept_language(header: str | None) -> str | None:
+    if not header:
+        return None
+    for part in header.split(","):
+        tag = part.split(";", 1)[0].strip().lower().replace("_", "-")
+        primary = tag.split("-", 1)[0]
+        if primary in SUPPORTED_LANGS:
+            return primary
+    return None
 
 
-def _default_submit_handler(urls: list[str], items: list[dict[str, Any]]) -> dict[str, Any]:
+def _default_item_handler(url: str, item: dict[str, Any]) -> dict[str, Any]:
+    lang = normalize_lang(item.get("lang") if isinstance(item, dict) else None)
+    print(f"[tools.ui] No on_item callback registered (dry-run): {url}")
+    return {"ok": True, "message": t("queue.dry_run_msg", lang=lang)}
+
+
+def _default_submit_handler(
+    urls: list[str],
+    items: list[dict[str, Any]],
+    *,
+    lang: str = DEFAULT_LANG,
+) -> dict[str, Any]:
     by_url = {str(e.get("url", "")).strip(): e for e in items if isinstance(e, dict)}
     for url in urls:
-        _default_item_handler(url, by_url.get(url, {"url": url}))
+        entry = dict(by_url.get(url, {"url": url}))
+        entry.setdefault("lang", lang)
+        _default_item_handler(url, entry)
     return {
         "ok": True,
         "count": len(urls),
         "urls": urls,
-        "message": f"{len(urls)} Folge(n) im Dry-Run empfangen (kein Callback registriert).",
+        "message": t("queue.submit_dry_run", lang=lang, count=len(urls)),
     }
 
 
 def _validate_submit_payload(payload: Any) -> tuple[list[str], list[dict[str, Any]]]:
     if not isinstance(payload, dict):
-        raise ValueError("Erwartet wird ein JSON-Objekt mit dem Feld 'urls'.")
+        raise AppValueError(
+            "errors.validation.submit_expected_object",
+            "Expected a JSON object with field 'urls'.",
+        )
     raw_urls = payload.get("urls")
     if not isinstance(raw_urls, list) or not raw_urls:
-        raise ValueError("Mindestens eine Episoden-URL im Feld 'urls' erforderlich.")
+        raise AppValueError(
+            "errors.validation.submit_urls_required",
+            "At least one episode URL is required in 'urls'.",
+        )
 
     urls: list[str] = []
     seen: set[str] = set()
     for entry in raw_urls:
         if not isinstance(entry, str):
-            raise ValueError("Jeder Eintrag in 'urls' muss eine Zeichenkette sein.")
+            raise AppValueError(
+                "errors.validation.submit_url_not_str",
+                "Each entry in 'urls' must be a string.",
+            )
         cleaned = entry.strip()
         parsed = urlparse(cleaned)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError(f"Ungültige URL: {entry!r}")
+            raise AppValueError(
+                "errors.validation.submit_invalid_url",
+                f"Invalid URL: {entry!r}",
+                {"url": repr(entry)},
+            )
         if cleaned not in seen:
             seen.add(cleaned)
             urls.append(cleaned)
@@ -88,44 +126,67 @@ def _validate_submit_payload(payload: Any) -> tuple[list[str], list[dict[str, An
     if raw_items is None:
         return urls, []
     if not (isinstance(raw_items, list) and all(isinstance(i, dict) for i in raw_items)):
-        raise ValueError("Optionales Feld 'items' muss eine Liste von Objekten sein.")
+        raise AppValueError(
+            "errors.validation.submit_items_invalid",
+            "Optional field 'items' must be a list of objects.",
+        )
     return urls, raw_items
 
 
 def _validate_merge_payload(
     payload: Any,
     current_settings: dict[str, Any],
+    *,
+    lang: str = DEFAULT_LANG,
 ) -> dict[str, Any]:
     if not isinstance(payload, dict):
-        raise ValueError("Erwartet wird ein JSON-Objekt für den Merge-Vorgang.")
+        raise AppValueError(
+            "errors.validation.merge_expected_object",
+            "Expected a JSON object for the merge job.",
+        )
 
     raw_output = payload.get("output_path")
     if not isinstance(raw_output, str) or not raw_output.strip() or "\x00" in raw_output:
-        raise ValueError("Ausgabepfad ('output_path') darf nicht leer sein.")
+        raise AppValueError(
+            "errors.validation.merge_output_empty",
+            "Output path ('output_path') must not be empty.",
+        )
     output_path = raw_output.strip()
 
     raw_inputs = payload.get("inputs")
     if not isinstance(raw_inputs, list) or not raw_inputs:
-        raise ValueError("Mindestens eine Eingabedatei ('inputs') ist erforderlich.")
+        raise AppValueError(
+            "errors.validation.merge_inputs_required",
+            "At least one input file ('inputs') is required.",
+        )
 
     inputs: list[dict[str, Any]] = []
     for entry in raw_inputs:
         if not isinstance(entry, dict):
-            raise ValueError("Jede Eingabespur muss ein Objekt sein.")
+            raise AppValueError(
+                "errors.validation.merge_input_not_object",
+                "Each input track must be an object.",
+            )
         raw_path = entry.get("path")
         if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
-            raise ValueError("Jede Eingabespur benötigt einen gültigen Dateipfad ('path').")
+            raise AppValueError(
+                "errors.validation.merge_input_path_invalid",
+                "Each input track requires a valid file path ('path').",
+            )
         raw_lang = entry.get("language")
-        lang = raw_lang.strip().lower() if isinstance(raw_lang, str) and raw_lang.strip() else "und"
+        track_lang = raw_lang.strip().lower() if isinstance(raw_lang, str) and raw_lang.strip() else "und"
         raw_title = entry.get("title")
         title = raw_title.strip() if isinstance(raw_title, str) else ""
         default_flag = entry.get("default", False)
         if not isinstance(default_flag, bool):
-            raise ValueError("Spur-Option 'default' muss ein Wahrheitswert (true/false) sein.")
+            raise AppValueError(
+                "errors.validation.merge_default_not_bool",
+                "Track option 'default' must be a boolean (true/false).",
+            )
         inputs.append(
             {
                 "path": raw_path.strip(),
-                "language": lang,
+                "language": track_lang,
                 "title": title,
                 "default": default_flag,
             }
@@ -137,15 +198,24 @@ def _validate_merge_payload(
     elif isinstance(raw_backend, str) and raw_backend.strip().lower() in {"auto", "mkvmerge", "ffmpeg"}:
         backend = raw_backend.strip().lower()
     else:
-        raise ValueError("Ungültiges Merger-Backend. Erlaubt sind: auto, mkvmerge, ffmpeg.")
+        raise AppValueError(
+            "errors.validation.merge_invalid_backend",
+            "Invalid merger backend. Allowed: auto, mkvmerge, ffmpeg.",
+        )
 
     overwrite = payload.get("overwrite", current_settings.get("overwrite", True))
     if not isinstance(overwrite, bool):
-        raise ValueError("Option 'overwrite' muss ein Wahrheitswert (true/false) sein.")
+        raise AppValueError(
+            "errors.validation.merge_overwrite_not_bool",
+            "Option 'overwrite' must be a boolean (true/false).",
+        )
 
     delete_sources = payload.get("delete_sources", False)
     if not isinstance(delete_sources, bool):
-        raise ValueError("Option 'delete_sources' muss ein Wahrheitswert (true/false) sein.")
+        raise AppValueError(
+            "errors.validation.merge_delete_sources_not_bool",
+            "Option 'delete_sources' must be a boolean (true/false).",
+        )
 
     return {
         "output_path": output_path,
@@ -154,6 +224,7 @@ def _validate_merge_payload(
         "overwrite": overwrite,
         "delete_sources": delete_sources,
         "settings": copy.deepcopy(current_settings),
+        "lang": lang,
     }
 
 
@@ -172,47 +243,121 @@ def create_app(
     app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
     active_client = client or AniworldClient(default_base_url=base_url)
     has_handler = on_item is not None or queue_manager is not None
-    submit_handler = on_submit or _default_submit_handler
+    lang_lock = threading.Lock()
+    last_ui_lang = [DEFAULT_LANG]
+
+    def _get_last_lang() -> str:
+        with lang_lock:
+            return last_ui_lang[0]
+
+    def _set_last_lang(lang: str) -> str:
+        norm = normalize_lang(lang)
+        with lang_lock:
+            last_ui_lang[0] = norm
+        return norm
+
+    def _request_lang() -> str:
+        explicit = request.args.get("lang")
+        if explicit and explicit.strip():
+            return _set_last_lang(explicit)
+        header = request.headers.get("X-Lang")
+        if header and header.strip():
+            return _set_last_lang(header)
+        accepted = _parse_accept_language(request.headers.get("Accept-Language"))
+        if accepted:
+            return accepted
+        return DEFAULT_LANG
+
     settings = SettingsManager(initial_settings=initial_settings, on_change=on_settings_change)
     queue = queue_manager or QueueManager(
         handler=on_item or _default_item_handler,
         settings_provider=settings.snapshot,
+        lang_provider=_get_last_lang,
     )
 
-    def _status(current: dict[str, Any]) -> dict[str, Any] | None:
+    def _status(current: dict[str, Any], lang: str) -> dict[str, Any] | None:
         if status_provider is None:
             return None
         try:
             return status_provider(copy.deepcopy(current))
-        except Exception as exc:
-            return {"ok": False, "error": str(exc) or exc.__class__.__name__}
+        except Exception:
+            logger.exception("Unexpected error in status_provider")
+            return {
+                "ok": False,
+                "error_code": "errors.unexpected",
+                "error_params": {},
+                "error": t("errors.unexpected", lang=lang),
+            }
 
-    def _settings_action(action: Callable[[], dict[str, Any]], message: str) -> tuple[Response, int] | Response:
+    def _settings_action(action: Callable[[], dict[str, Any]], message_key: str) -> tuple[Response, int] | Response:
+        lang = _request_lang()
         try:
             updated = action()
+        except AppError:
+            raise
         except ValueError:
             raise
-        except Exception as exc:
-            return jsonify({"ok": False, "code": "settings_handler_error", "error": str(exc) or exc.__class__.__name__}), 500
-        return jsonify({"ok": True, "settings": updated, "defaults": settings.defaults(), "status": _status(updated), "message": message})
+        except Exception:
+            logger.exception("Unexpected error in settings callback")
+            return (
+                jsonify(
+                    {
+                        "ok": False,
+                        "code": "settings_handler_error",
+                        "error_code": "errors.unexpected",
+                        "error_params": {},
+                        "error": t("errors.unexpected", lang=lang),
+                    }
+                ),
+                500,
+            )
+        return jsonify(
+            {
+                "ok": True,
+                "settings": updated,
+                "defaults": settings.defaults(),
+                "status": _status(updated, lang),
+                "message": t(message_key, lang=lang),
+            }
+        )
 
     @app.after_request
     def _cors(response: Response) -> Response:
         if request.path.startswith("/api/"):
             response.headers["Access-Control-Allow-Origin"] = "*"
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-            response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Lang"
         return response
 
-    for exc_type, code, status_code in (
-        (ValueError, "invalid_request", 400),
-        (AniworldNotFoundError, "not_found", 404),
-        (AniworldNetworkError, "network_error", 502),
-        (AniworldBlockedError, "blocked", 503),
-    ):
-        app.register_error_handler(
-            exc_type,
-            lambda exc, c=code, s=status_code: (jsonify({"code": c, "error": str(exc)}), s),
+    @app.errorhandler(AppError)
+    def _handle_app_error(exc: AppError) -> tuple[Response, int]:
+        lang = _request_lang()
+        return (
+            jsonify(
+                {
+                    "ok": False,
+                    "code": exc.error_type,
+                    "error_code": exc.code,
+                    "error_params": exc.params,
+                    "error": exc.localize(lang),
+                }
+            ),
+            exc.http_status,
+        )
+
+    @app.errorhandler(ValueError)
+    def _handle_value_error(exc: ValueError) -> tuple[Response, int]:
+        return (
+            jsonify(
+                {
+                    "ok": False,
+                    "code": "invalid_request",
+                    "error_code": "errors.invalid_request",
+                    "error_params": {},
+                    "error": str(exc),
+                }
+            ),
+            400,
         )
 
     @app.get("/")
@@ -222,6 +367,18 @@ def create_app(
     @app.get("/favicon.ico")
     def favicon() -> tuple[str, int]:
         return "", 204
+
+    @app.get("/api/i18n")
+    def api_i18n() -> Response:
+        lang = _request_lang()
+        return jsonify(
+            {
+                "lang": lang,
+                "default_lang": DEFAULT_LANG,
+                "supported_langs": list(SUPPORTED_LANGS),
+                "messages": get_catalog(lang),
+            }
+        )
 
     @app.get("/api/health")
     def api_health() -> Response:
@@ -241,18 +398,30 @@ def create_app(
         try:
             offset = int(raw_offset) if raw_offset else 0
         except ValueError as exc:
-            raise ValueError("Parameter 'offset' muss eine Ganzzahl >= 0 sein.") from exc
+            raise AppValueError(
+                "errors.validation.invalid_offset",
+                "Parameter 'offset' must be an integer >= 0.",
+            ) from exc
         if offset < 0:
-            raise ValueError("Parameter 'offset' muss >= 0 sein.")
+            raise AppValueError(
+                "errors.validation.invalid_offset",
+                "Parameter 'offset' must be an integer >= 0.",
+            )
 
         limit: int | None = None
         if raw_limit:
             try:
                 limit = int(raw_limit)
             except ValueError as exc:
-                raise ValueError("Parameter 'limit' muss eine Ganzzahl zwischen 1 und 200 sein.") from exc
+                raise AppValueError(
+                    "errors.validation.invalid_limit",
+                    "Parameter 'limit' must be an integer between 1 and 200.",
+                ) from exc
             if not (1 <= limit <= 200):
-                raise ValueError("Parameter 'limit' muss zwischen 1 und 200 liegen.")
+                raise AppValueError(
+                    "errors.validation.invalid_limit",
+                    "Parameter 'limit' must be an integer between 1 and 200.",
+                )
 
         data = active_client.get_browse(category=category, base_url=req_base, refresh=refresh)
         all_items = data["results"]
@@ -301,16 +470,34 @@ def create_app(
 
     @app.post("/api/submit")
     def api_submit() -> tuple[Response, int] | Response:
+        lang = _request_lang()
         urls, items = _validate_submit_payload(request.get_json(silent=True))
         try:
-            result = submit_handler(urls, items)
-        except Exception as exc:
-            return jsonify({"ok": False, "code": "handler_error", "error": str(exc)}), 500
+            if on_submit is None:
+                result = _default_submit_handler(urls, items, lang=lang)
+            else:
+                result = on_submit(urls, items)
+        except AppError:
+            raise
+        except Exception:
+            logger.exception("Unexpected error in submit handler")
+            return (
+                jsonify(
+                    {
+                        "ok": False,
+                        "code": "handler_error",
+                        "error_code": "errors.unexpected",
+                        "error_params": {},
+                        "error": t("errors.unexpected", lang=lang),
+                    }
+                ),
+                500,
+            )
         body: dict[str, Any] = {
             "ok": True,
             "count": len(urls),
             "urls": urls,
-            "message": f"{len(urls)} Folge(n) an Python übergeben.",
+            "message": t("queue.submit_received", lang=lang, count=len(urls)),
         }
         if isinstance(result, dict):
             body.update(result)
@@ -322,29 +509,50 @@ def create_app(
 
     @app.post("/api/queue/items")
     def api_queue_add() -> Response:
-        payload = _json_dict("Erwartet wird ein JSON-Objekt mit dem Feld 'items' (Liste).")
+        payload = _json_dict(
+            "errors.queue.expected_items",
+            "Expected a JSON object with field 'items' (list).",
+        )
         if not isinstance(payload.get("items"), list):
-            raise ValueError("Erwartet wird ein JSON-Objekt mit dem Feld 'items' (Liste).")
+            raise AppValueError(
+                "errors.queue.expected_items",
+                "Expected a JSON object with field 'items' (list).",
+            )
         return jsonify(queue.add_items(payload["items"]))
 
     @app.post("/api/queue/remove")
     def api_queue_remove() -> Response:
-        payload = _json_dict("Erwartet wird ein JSON-Objekt mit dem Feld 'urls' (Liste).")
+        payload = _json_dict(
+            "errors.queue.expected_urls",
+            "Expected a JSON object with field 'urls' (list).",
+        )
         if not isinstance(payload.get("urls"), list):
-            raise ValueError("Erwartet wird ein JSON-Objekt mit dem Feld 'urls' (Liste).")
+            raise AppValueError(
+                "errors.queue.expected_urls",
+                "Expected a JSON object with field 'urls' (list).",
+            )
         return jsonify(queue.remove_urls(payload["urls"]))
 
     @app.post("/api/queue/reorder")
     def api_queue_reorder() -> Response:
-        payload = _json_dict("Erwartet wird ein JSON-Objekt mit 'url' und 'direction'.")
+        payload = _json_dict(
+            "errors.queue.expected_reorder",
+            "Expected a JSON object with 'url' and 'direction'.",
+        )
         return jsonify(queue.reorder(str(payload.get("url") or ""), str(payload.get("direction") or "")))
 
     @app.post("/api/queue/progress")
     def api_queue_progress() -> Response:
-        payload = _json_dict("Erwartet wird ein JSON-Objekt mit 'url'.")
+        payload = _json_dict(
+            "errors.queue.expected_url",
+            "Expected a JSON object with 'url'.",
+        )
         progress = payload.get("progress")
         if progress is not None and (isinstance(progress, bool) or not isinstance(progress, (int, float))):
-            raise ValueError("Fortschritt ('progress') muss eine Zahl zwischen 0 und 100 sein.")
+            raise AppValueError(
+                "errors.queue.invalid_progress",
+                "Progress ('progress') must be a number between 0 and 100.",
+            )
         raw_msg = payload.get("message")
         raw_stage = payload.get("stage")
         return jsonify(
@@ -358,6 +566,7 @@ def create_app(
 
     @app.post("/api/queue/start")
     def api_queue_start() -> Response:
+        _request_lang()
         return jsonify(queue.start())
 
     @app.post("/api/queue/stop")
@@ -373,25 +582,30 @@ def create_app(
         raw = request.get_json(silent=True)
         payload = {} if raw is None else raw
         if not isinstance(payload, dict):
-            raise ValueError("Erwartet wird ein JSON-Objekt.")
+            raise AppValueError(
+                "errors.validation.expected_json_object",
+                "Expected a JSON object.",
+            )
         return jsonify(queue.clear(str(payload.get("scope") or "all")))
 
     @app.get("/api/settings")
     def api_settings_get() -> Response:
+        lang = _request_lang()
         current = settings.snapshot()
-        return jsonify({"settings": current, "defaults": settings.defaults(), "status": _status(current)})
+        return jsonify({"settings": current, "defaults": settings.defaults(), "status": _status(current, lang)})
 
     @app.post("/api/settings")
     def api_settings_update() -> tuple[Response, int] | Response:
-        return _settings_action(lambda: settings.update(request.get_json(silent=True)), "Einstellungen gespeichert.")
+        return _settings_action(lambda: settings.update(request.get_json(silent=True)), "settings.saved")
 
     @app.post("/api/settings/reset")
     def api_settings_reset() -> tuple[Response, int] | Response:
-        return _settings_action(settings.reset, "Standardeinstellungen wiederhergestellt.")
+        return _settings_action(settings.reset, "settings.reset_done")
 
     @app.post("/api/merge")
     def api_merge() -> tuple[Response, int] | Response:
-        job = _validate_merge_payload(request.get_json(silent=True), settings.snapshot())
+        lang = _request_lang()
+        job = _validate_merge_payload(request.get_json(silent=True), settings.snapshot(), lang=lang)
         if on_merge is None:
             return jsonify(
                 {
@@ -399,20 +613,25 @@ def create_app(
                     "dry_run": True,
                     "output_path": job["output_path"],
                     "input_count": len(job["inputs"]),
-                    "message": "Kein Merger-Callback registriert (Dry-Run).",
+                    "message": t("merger.dry_run_msg", lang=lang),
                 }
             )
         try:
             result = on_merge(job)
+        except AppError:
+            raise
         except ValueError:
             raise
-        except Exception as exc:
+        except Exception:
+            logger.exception("Unexpected error in merge handler")
             return (
                 jsonify(
                     {
                         "ok": False,
                         "code": "merge_handler_error",
-                        "error": str(exc) or exc.__class__.__name__,
+                        "error_code": "errors.unexpected",
+                        "error_params": {},
+                        "error": t("errors.unexpected", lang=lang),
                     }
                 ),
                 500,
@@ -422,7 +641,7 @@ def create_app(
             "ok": True,
             "output_path": job["output_path"],
             "input_count": len(job["inputs"]),
-            "message": "MKV erfolgreich zusammengeführt.",
+            "message": t("merger.success", lang=lang),
         }
         if isinstance(result, dict):
             body.update(result)
@@ -457,7 +676,7 @@ def run_ui(
         base_url=base_url,
     )
     url = f"http://{host}:{port}"
-    print(f"MaLoader läuft auf {url} (Quelle: {base_url})")
+    print(f"MaLoader running at {url} (source: {base_url})")
     if open_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
 
@@ -476,7 +695,7 @@ def run_ui(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Startet MaLoader (Dry-Run).")
+    parser = argparse.ArgumentParser(description="Start MaLoader UI (dry-run).")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=5050)
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL)

@@ -9,6 +9,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
+from i18n import AppValueError
 from tools.ui.aniworld_client import (
     AniworldBlockedError,
     AniworldNetworkError,
@@ -478,7 +479,11 @@ def resolve_episode_sources(
     cleaned_url = (episode_url or "").strip()
     parsed = urlparse(cleaned_url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError(f"Ungültige Episoden-URL: {episode_url!r}")
+        raise AppValueError(
+            "errors.resolver.invalid_episode_url",
+            f"Invalid episode URL: {episode_url!r}",
+            {"url": repr(episode_url)},
+        )
 
     http = session or requests.Session()
     headers = {
@@ -491,19 +496,28 @@ def resolve_episode_sources(
         response = http.get(cleaned_url, headers=headers, timeout=config.request_timeout)
     except requests.RequestException as exc:
         raise AniworldNetworkError(
-            f"Verbindung zu {parsed.netloc} fehlgeschlagen: {exc}"
+            f"Connection to {parsed.netloc} failed: {exc}",
+            code="errors.aniworld.network",
+            params={"host": parsed.netloc, "detail": str(exc)},
         ) from exc
 
     body = response.text if isinstance(response.text, str) else ""
     if detect_challenge(response.status_code, body):
         raise AniworldBlockedError(
-            "Die Seite hat einen Bot- oder CAPTCHA-Schutz (z. B. Cloudflare) vorgeschaltet. "
-            "Dieses Tool umgeht keinen Schutz und kann die Episode aktuell nicht auflösen."
+            "Bot or CAPTCHA protection detected (e.g. Cloudflare). This tool does not bypass protections.",
+            code="errors.aniworld.blocked",
         )
     if response.status_code == 404:
-        raise AniworldNotFoundError("Die angeforderte Episode wurde auf AniWorld nicht gefunden (404).")
+        raise AniworldNotFoundError(
+            "The requested episode was not found on AniWorld (404).",
+            code="errors.aniworld.episode_not_found",
+        )
     if response.status_code >= 400:
-        raise AniworldNetworkError(f"AniWorld antwortete mit HTTP-Status {response.status_code}.")
+        raise AniworldNetworkError(
+            f"AniWorld responded with HTTP status {response.status_code}.",
+            code="errors.aniworld.http_status",
+            params={"status": response.status_code},
+        )
 
     grouped = parse_episode_hosters_html(body, cleaned_url, config.preferred_hosters)
     if not grouped:

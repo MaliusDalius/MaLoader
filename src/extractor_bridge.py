@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from i18n import t
 from tools.extractor import StreamDetector
 from tools.extractor.stream_detector import matches_stream_extension
 
@@ -41,6 +42,7 @@ async def _extract_with_shared_detector(
     *,
     total_languages: int,
     completed_start: int,
+    lang: str = "en",
     progress_callback: ExtractProgressCallback | None = None,
 ) -> tuple[list[ExtractedStream], list[str]]:
     streams: list[ExtractedStream] = []
@@ -63,7 +65,11 @@ async def _extract_with_shared_detector(
                     progress_callback(
                         completed,
                         total_languages,
-                        f"Prüfe {lang_code} ({candidate.hoster})...",
+                        t(
+                            "pipeline.msg.checking_hoster",
+                            lang=lang,
+                            hoster=candidate.hoster,
+                        ).replace("{lang}", lang_code),
                     )
                 res = await detector.detect(candidate.url)
                 if res.stream:
@@ -82,13 +88,19 @@ async def _extract_with_shared_detector(
                         progress_callback(
                             completed,
                             total_languages,
-                            f"Stream gefunden: {lang_code} ({candidate.hoster})",
+                            t(
+                                "pipeline.msg.stream_found",
+                                lang=lang,
+                                hoster=candidate.hoster,
+                            ).replace("{lang}", lang_code),
                         )
                     break
-                reason = res.error or "kein Stream gefunden"
+                reason = res.error or t("pipeline.msg.no_stream_for_hoster", lang=lang)
                 errors.append(f"{lang_code}/{candidate.hoster}: {reason}")
             if not found_for_lang and not candidates:
-                errors.append(f"{lang_code}: keine Hoster-Links vorhanden")
+                errors.append(
+                    t("pipeline.msg.no_hoster_links", lang=lang).replace("{lang}", lang_code)
+                )
 
     return streams, errors
 
@@ -98,11 +110,15 @@ def extract_streams_for_languages(
     by_language: dict[str, list[HosterCandidate]],
     config: AppConfig,
     *,
+    lang: str = "en",
     progress_callback: ExtractProgressCallback | None = None,
 ) -> ExtractionSummary:
     """Extract stream manifest URLs for each requested language using one shared browser."""
     if not target_languages:
-        return ExtractionSummary(streams=[], errors=["Keine Zielsprachen ausgewählt."])
+        return ExtractionSummary(
+            streams=[],
+            errors=[t("pipeline.msg.no_target_languages", lang=lang)],
+        )
 
     total_languages = len(target_languages)
     completed = 0
@@ -113,7 +129,9 @@ def extract_streams_for_languages(
     for lang_code in target_languages:
         candidates = by_language.get(lang_code, [])
         if not candidates:
-            errors.append(f"{lang_code}: keine Hoster-Links vorhanden")
+            errors.append(
+                t("pipeline.msg.no_hoster_links", lang=lang).replace("{lang}", lang_code)
+            )
             continue
 
         direct_candidate = next(
@@ -133,7 +151,11 @@ def extract_streams_for_languages(
                 progress_callback(
                     completed,
                     total_languages,
-                    f"Stream gefunden: {lang_code} ({direct_candidate.hoster})",
+                    t(
+                        "pipeline.msg.stream_found",
+                        lang=lang,
+                        hoster=direct_candidate.hoster,
+                    ).replace("{lang}", lang_code),
                 )
         else:
             pending_languages.append(lang_code)
@@ -147,6 +169,7 @@ def extract_streams_for_languages(
                 config,
                 total_languages=total_languages,
                 completed_start=completed,
+                lang=lang,
                 progress_callback=progress_callback,
             )
         )

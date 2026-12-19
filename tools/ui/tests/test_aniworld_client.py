@@ -360,7 +360,10 @@ class ParserTests(unittest.TestCase):
         )
         self.assertEqual(series["years"], "2013 – 2023")
         self.assertEqual(series["genres"], ["Actiondrama", "Action"])
-        self.assertEqual(series["rating"], {"label": "95 % (17.380 Bewertungen)"})
+        self.assertEqual(
+            series["rating"],
+            {"percent": "95 %", "count": "17.380", "label": "95 % (17.380 ratings)"},
+        )
         self.assertEqual(series["seasons"], [1, 2])
         self.assertTrue(series["has_movies"])
         self.assertEqual(series["movies_season_key"], "0")
@@ -395,7 +398,7 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(series["initial_season_key"], "0")
 
         parsed = parse_episodes_html(SAMPLE_MOVIES_HTML, "solo-movie", "0", "https://aniworld.to")
-        self.assertEqual(parsed["label"], "Filme")
+        self.assertEqual(parsed["label"], "Movies")
         self.assertEqual(parsed["episode_count"], 1)
         self.assertEqual([l["code"] for l in parsed["episodes"][0]["languages"]], ["ger-dub", "ger-sub"])
 

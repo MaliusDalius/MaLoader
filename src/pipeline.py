@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import tempfile
 import threading
 from pathlib import Path
 from typing import Any
+
+from i18n import AppError, normalize_lang, t
 
 from .config import (
     AppConfig,
@@ -18,6 +21,8 @@ from .downloader import download_stream
 from .extractor_bridge import extract_streams_for_languages
 from .merger_bridge import DownloadedVariant, merge_episode_variants, merge_manual_job
 from .resolver import resolve_episode_sources, select_target_languages
+
+logger = logging.getLogger(__name__)
 
 
 class EpisodePipeline:
@@ -52,6 +57,7 @@ class EpisodePipeline:
         if isinstance(item, dict) and isinstance(item.get("settings"), dict):
             active_config = active_config.with_ui_settings(item["settings"])
 
+        lang = normalize_lang(item.get("lang") if isinstance(item, dict) else None)
         raw_reporter = item.get("report_progress") if isinstance(item, dict) else None
 
         def _report(
@@ -69,10 +75,11 @@ class EpisodePipeline:
 
         final_path = build_episode_output_path(item, active_config)
         if final_path.exists() and not active_config.overwrite:
-            _report(100.0, f"Übersprungen (existiert bereits): {final_path.name}", stage="Fertig")
+            skip_msg = t("pipeline.msg.skipped_exists", lang=lang, filename=final_path.name)
+            _report(100.0, skip_msg, stage=t("pipeline.stage.done", lang=lang))
             return {
                 "ok": True,
-                "message": f"Übersprungen (existiert bereits): {final_path.name}",
+                "message": skip_msg,
                 "output_path": str(final_path),
             }
 
@@ -80,38 +87,53 @@ class EpisodePipeline:
         temp_root.mkdir(parents=True, exist_ok=True)
         ep_temp_dir = Path(tempfile.mkdtemp(prefix="ep_", dir=str(temp_root)))
 
+        stage_resolve = t("pipeline.stage.resolve", lang=lang)
+        stage_extract = t("pipeline.stage.extract", lang=lang)
+        stage_download = t("pipeline.stage.download", lang=lang)
+        stage_merge = t("pipeline.stage.merge", lang=lang)
+        stage_finalize = t("pipeline.stage.finalize", lang=lang)
+
         try:
             # [1/4] Resolve AniWorld episode page into per-language hoster candidates
-            _report(0.0, "Episodenseite wird geladen...", stage="Auflösen")
+            _report(0.0, t("pipeline.msg.loading_episode", lang=lang), stage=stage_resolve)
             sources = resolve_episode_sources(url, active_config)
             target_languages = select_target_languages(sources.by_language, active_config)
             if not target_languages:
                 return {
                     "ok": False,
-                    "error": "Keine passenden Sprachquellen für diese Episode gefunden.",
+                    "error_code": "pipeline.msg.no_matching_sources",
+                    "error_params": {},
+                    "error": t("pipeline.msg.no_matching_sources", lang=lang),
                 }
             _report(
                 5.0,
-                f"Quellen gefunden ({len(target_languages)} Sprache(n))",
-                stage="Auflösen",
+                t("pipeline.msg.sources_found", lang=lang, count=len(target_languages)),
+                stage=stage_resolve,
             )
 
             # [2/4] Sniff actual stream manifest URLs via tools.extractor.StreamDetector
             def _on_extract_progress(completed: int, total: int, msg: str) -> None:
                 frac = (completed / total) if total > 0 else 0.0
-                _report(5.0 + frac * 10.0, msg, stage="Extrahieren")
+                _report(5.0 + frac * 10.0, msg, stage=stage_extract)
 
             extraction = extract_streams_for_languages(
                 target_languages,
                 sources.by_language,
                 active_config,
+                lang=lang,
                 progress_callback=_on_extract_progress,
             )
             if not extraction.streams:
-                detail = "; ".join(extraction.errors) if extraction.errors else "unbekannte Ursache"
+                detail = (
+                    "; ".join(extraction.errors)
+                    if extraction.errors
+                    else t("pipeline.msg.unknown_reason", lang=lang)
+                )
                 return {
                     "ok": False,
-                    "error": f"Kein Stream gefunden: {detail}",
+                    "error_code": "pipeline.msg.no_stream_found",
+                    "error_params": {"detail": detail},
+                    "error": t("pipeline.msg.no_stream_found", lang=lang, detail=detail),
                 }
 
             # [3/4] Download each extracted language variant and tag with ISO metadata
@@ -140,8 +162,13 @@ class EpisodePipeline:
                 slice_start = dl_start + idx * slice_width
                 _report(
                     slice_start,
-                    f"{profile.label} ({extracted.hoster}): Starte Download...",
-                    stage="Download",
+                    t(
+                        "pipeline.msg.starting_download",
+                        lang=lang,
+                        label=profile.label,
+                        hoster=extracted.hoster,
+                    ),
+                    stage=stage_download,
                 )
 
                 def _make_dl_cb(
@@ -153,8 +180,23 @@ class EpisodePipeline:
                     def _on_dl_progress(pct: float, detail: str) -> None:
                         clamped = max(0.0, min(100.0, float(pct)))
                         overall = start_pct + (clamped / 100.0) * width
-                        msg = f"{label} ({hoster}): {detail}" if detail else f"{label} ({hoster})"
-                        _report(overall, msg, stage="Download")
+                        msg = (
+                            t(
+                                "pipeline.msg.download_detail",
+                                lang=lang,
+                                label=label,
+                                hoster=hoster,
+                                detail=detail,
+                            )
+                            if detail
+                            else t(
+                                "pipeline.msg.download_label",
+                                lang=lang,
+                                label=label,
+                                hoster=hoster,
+                            )
+                        )
+                        _report(overall, msg, stage=stage_download)
 
                     return _on_dl_progress
 
@@ -173,6 +215,7 @@ class EpisodePipeline:
                             audio_title=profile.audio_title,
                             subtitle_language=profile.subtitle_iso,
                             config=active_config,
+                            lang=lang,
                             progress_callback=dl_cb,
                         )
                         break
@@ -190,26 +233,36 @@ class EpisodePipeline:
                         )
                     )
                 else:
-                    dl_errors.append(f"{profile.label}: {last_err}")
+                    if isinstance(last_err, AppError):
+                        err_text = last_err.localize(lang)
+                    else:
+                        err_text = str(last_err)
+                    dl_errors.append(f"{profile.label}: {err_text}")
 
             if not downloaded_variants:
-                detail = "; ".join(dl_errors) if dl_errors else "unbekannter Download-Fehler"
+                detail = (
+                    "; ".join(dl_errors)
+                    if dl_errors
+                    else t("pipeline.msg.unknown_download_error", lang=lang)
+                )
                 return {
                     "ok": False,
-                    "error": f"Download fehlgeschlagen: {detail}",
+                    "error_code": "pipeline.msg.download_failed",
+                    "error_params": {"detail": detail},
+                    "error": t("pipeline.msg.download_failed", lang=lang, detail=detail),
                 }
 
             # [4/4] Finalize single variant or merge multiple variants with MkvMerger
             if len(downloaded_variants) > 1:
-                _report(90.0, "Führe Tonspuren zusammen...", stage="Merge")
+                _report(90.0, t("pipeline.msg.merging_tracks", lang=lang), stage=stage_merge)
 
                 def _on_merge_progress(pct: float, detail: str) -> None:
                     clamped = max(0.0, min(100.0, float(pct)))
-                    _report(90.0 + (clamped / 100.0) * 9.0, detail, stage="Merge")
+                    _report(90.0 + (clamped / 100.0) * 9.0, detail, stage=stage_merge)
 
                 merge_cb = _on_merge_progress
             else:
-                _report(98.0, "Speichere fertige MKV-Datei...", stage="Finalisieren")
+                _report(98.0, t("pipeline.msg.saving_mkv", lang=lang), stage=stage_finalize)
                 merge_cb = None
 
             summary = merge_episode_variants(
@@ -217,23 +270,48 @@ class EpisodePipeline:
                 final_path,
                 active_config,
                 temp_dir=ep_temp_dir,
+                lang=lang,
                 progress_callback=merge_cb,
             )
 
             lang_labels = ", ".join(v.label for v in downloaded_variants)
             if summary.merged:
-                message = (
-                    f"Fertig ({lang_labels}, gemergt mit {summary.backend}): "
-                    f"{summary.output_path.name}"
+                message = t(
+                    "pipeline.msg.finished_merged",
+                    lang=lang,
+                    languages=lang_labels,
+                    backend=summary.backend,
+                    filename=summary.output_path.name,
                 )
             else:
-                message = f"Fertig ({lang_labels}): {summary.output_path.name}"
+                message = t(
+                    "pipeline.msg.finished_single",
+                    lang=lang,
+                    languages=lang_labels,
+                    filename=summary.output_path.name,
+                )
 
             return {
                 "ok": True,
                 "message": message,
                 "output_path": str(summary.output_path),
                 "warnings": list(summary.warnings),
+            }
+        except AppError as exc:
+            logger.warning("Episode processing failed (%s): %s", exc.code, exc.message)
+            return {
+                "ok": False,
+                "error_code": exc.code,
+                "error_params": exc.params,
+                "error": exc.localize(lang),
+            }
+        except Exception:
+            logger.exception("Unexpected error while processing episode URL: %s", url)
+            return {
+                "ok": False,
+                "error_code": "errors.unexpected",
+                "error_params": {},
+                "error": t("errors.unexpected", lang=lang),
             }
         finally:
             if not active_config.keep_temp_files and ep_temp_dir.exists():

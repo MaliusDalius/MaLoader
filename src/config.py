@@ -36,7 +36,7 @@ LANGUAGE_PROFILES: dict[str, LanguageProfile] = {
         label="GerDub",
         audio_iso="deu",
         subtitle_iso=None,
-        audio_title="Deutsch (GerDub)",
+        audio_title="German (GerDub)",
         is_hardsub=False,
     ),
     "eng-dub": LanguageProfile(
@@ -44,7 +44,7 @@ LANGUAGE_PROFILES: dict[str, LanguageProfile] = {
         label="EngDub",
         audio_iso="eng",
         subtitle_iso=None,
-        audio_title="Englisch (EngDub)",
+        audio_title="English (EngDub)",
         is_hardsub=False,
     ),
     "jap-dub": LanguageProfile(
@@ -52,7 +52,7 @@ LANGUAGE_PROFILES: dict[str, LanguageProfile] = {
         label="JapDub",
         audio_iso="jpn",
         subtitle_iso=None,
-        audio_title="Japanisch (JapDub)",
+        audio_title="Japanese (JapDub)",
         is_hardsub=False,
     ),
     "ger-sub": LanguageProfile(
@@ -60,7 +60,7 @@ LANGUAGE_PROFILES: dict[str, LanguageProfile] = {
         label="GerSub",
         audio_iso="jpn",
         subtitle_iso="deu",
-        audio_title="Japanisch (GerSub)",
+        audio_title="Japanese (GerSub)",
         is_hardsub=True,
     ),
     "eng-sub": LanguageProfile(
@@ -68,7 +68,7 @@ LANGUAGE_PROFILES: dict[str, LanguageProfile] = {
         label="EngSub",
         audio_iso="jpn",
         subtitle_iso="eng",
-        audio_title="Japanisch (EngSub)",
+        audio_title="Japanese (EngSub)",
         is_hardsub=True,
     ),
     "eng-ger-sub": LanguageProfile(
@@ -76,7 +76,7 @@ LANGUAGE_PROFILES: dict[str, LanguageProfile] = {
         label="Eng/GerSub",
         audio_iso="eng",
         subtitle_iso="deu",
-        audio_title="Englisch (Eng/GerSub)",
+        audio_title="English (Eng/GerSub)",
         is_hardsub=True,
     ),
 }
@@ -88,7 +88,7 @@ def get_language_profile(code: str | None) -> LanguageProfile:
     if cleaned in LANGUAGE_PROFILES:
         return LANGUAGE_PROFILES[cleaned]
     fallback_code = cleaned or "default"
-    fallback_label = (code or "").strip() or "Standard"
+    fallback_label = (code or "").strip() or "Default"
     return LanguageProfile(
         code=fallback_code,
         label=fallback_label,
@@ -235,13 +235,13 @@ def _episode_tag_and_season_folder(item: dict[str, Any]) -> tuple[str, str]:
     ep_num = _parse_episode_number(item.get("episode"))
     season_lower = season_key.lower()
 
-    if season_lower in {"0", "filme"}:
-        tag = f"Film_{ep_num:02d}" if ep_num is not None else "Film"
-        folder = season_label or "Filme"
+    if season_lower in {"0", "filme", "movies"}:
+        tag = f"Movie_{ep_num:02d}" if ep_num is not None else "Movie"
+        folder = "Movies"
     elif season_key.isdigit():
         season_num = int(season_key)
         tag = f"S{season_num:02d}E{ep_num:02d}" if ep_num is not None else f"S{season_num:02d}"
-        folder = season_label or f"Staffel {season_num}"
+        folder = f"Season {season_num}"
     else:
         tag = f"E{ep_num:02d}" if ep_num is not None else season_key
         folder = season_label or season_key

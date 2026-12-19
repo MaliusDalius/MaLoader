@@ -284,7 +284,7 @@ class AppTests(unittest.TestCase):
         )
         self.assertEqual(def_res.status_code, 200)
         self.assertTrue(def_res.get_json()["ok"])
-        self.assertIn("Dry-Run", def_res.get_json()["message"])
+        self.assertIn("dry-run", def_res.get_json()["message"])
 
         # Handler exception -> 500
         def failing_handler(_urls: list[str], _items: list[dict]) -> None:
@@ -297,7 +297,8 @@ class AppTests(unittest.TestCase):
         )
         self.assertEqual(err_res.status_code, 500)
         self.assertEqual(err_res.get_json()["code"], "handler_error")
-        self.assertIn("Tool abgestürzt", err_res.get_json()["error"])
+        self.assertEqual(err_res.get_json()["error_code"], "errors.unexpected")
+        self.assertNotIn("Tool abgestürzt", err_res.get_json()["error"])
 
     def test_error_mapping(self) -> None:
         self.mock_client.search.side_effect = ValueError("Ungültige Anfrage")
@@ -472,7 +473,8 @@ class AppTests(unittest.TestCase):
         res_err = err_client.post("/api/settings", json={"download_dir": "new_dir"})
         self.assertEqual(res_err.status_code, 500)
         self.assertEqual(res_err.get_json()["code"], "settings_handler_error")
-        self.assertIn("Speichern fehlgeschlagen", res_err.get_json()["error"])
+        self.assertEqual(res_err.get_json()["error_code"], "errors.unexpected")
+        self.assertNotIn("Speichern fehlgeschlagen", res_err.get_json()["error"])
         after = err_client.get("/api/settings").get_json()["settings"]
         self.assertEqual(after["download_dir"], DEFAULT_SETTINGS["download_dir"])
 
@@ -547,7 +549,8 @@ class AppTests(unittest.TestCase):
         )
         self.assertEqual(err_res.status_code, 500)
         self.assertEqual(err_res.get_json()["code"], "merge_handler_error")
-        self.assertIn("mkvmerge abgestürzt", err_res.get_json()["error"])
+        self.assertEqual(err_res.get_json()["error_code"], "errors.unexpected")
+        self.assertNotIn("mkvmerge abgestürzt", err_res.get_json()["error"])
 
     def test_browse_and_queue_progress_endpoints(self) -> None:
         self.mock_client.get_browse.return_value = {
