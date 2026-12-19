@@ -1,4 +1,9 @@
-"""Local Flask server providing a read-only AniWorld.to catalog UI and API."""
+"""Local Flask server providing a read-only AniWorld.to catalog UI, queue, and API.
+
+This module is designed to be imported by an orchestrator (e.g. ``src/main.py``)
+via ``from tools.ui import create_app, run_ui``. It never imports other project
+tools itself; instead, the caller injects ``on_item`` / ``on_submit`` callbacks.
+"""
 
 from __future__ import annotations
 
@@ -12,21 +17,59 @@ from urllib.parse import urlparse
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from aniworld_client import (
-    DEFAULT_BASE_URL,
-    AniworldBlockedError,
-    AniworldClient,
-    AniworldNetworkError,
-    AniworldNotFoundError,
-)
-from queue_manager import QueueManager
-from url_handler import handle_selected_urls, handle_single_url
+if __package__:
+    from .aniworld_client import (
+        DEFAULT_BASE_URL,
+        AniworldBlockedError,
+        AniworldClient,
+        AniworldNetworkError,
+        AniworldNotFoundError,
+    )
+    from .queue_manager import QueueManager
+else:
+    from aniworld_client import (
+        DEFAULT_BASE_URL,
+        AniworldBlockedError,
+        AniworldClient,
+        AniworldNetworkError,
+        AniworldNotFoundError,
+    )
+    from queue_manager import QueueManager
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 def _is_truthy(raw: str | None) -> bool:
     return (raw or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _default_item_handler(url: str, _item: dict[str, Any]) -> dict[str, Any]:
+    """Built-in dry-run callback used when the UI runs standalone without on_item."""
+    print(f"[tools.ui] Kein on_item-Callback registriert (Dry-Run): {url}")
+    return {
+        "ok": True,
+        "message": "Kein Callback registriert (Dry-Run)",
+    }
+
+
+def _default_submit_handler(
+    urls: list[str],
+    items: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Built-in dry-run callback for POST /api/submit when on_submit is omitted."""
+    items_by_url = {
+        str(entry.get("url", "")).strip(): entry
+        for entry in items
+        if isinstance(entry, dict)
+    }
+    for url in urls:
+        _default_item_handler(url, items_by_url.get(url, {"url": url}))
+    return {
+        "ok": True,
+        "count": len(urls),
+        "urls": urls,
+        "message": f"{len(urls)} Folge(n) im Dry-Run empfangen (kein Callback registriert).",
+    }
 
 
 def _validate_submit_payload(payload: Any) -> tuple[list[str], list[dict[str, Any]]]:
@@ -63,16 +106,30 @@ def _validate_submit_payload(payload: Any) -> tuple[list[str], list[dict[str, An
 
 
 def create_app(
-    client: AniworldClient | None = None,
-    on_submit: Callable[[list[str], list[dict[str, Any]]], Any] | None = None,
+    *,
     on_item: Callable[[str, dict[str, Any]], Any] | None = None,
+    on_submit: Callable[[list[str], list[dict[str, Any]]], Any] | None = None,
+    client: AniworldClient | None = None,
     queue_manager: QueueManager | None = None,
+    base_url: str = DEFAULT_BASE_URL,
 ) -> Flask:
-    """Create and configure the Flask application."""
+    """Create and configure the Flask application.
+
+    Args:
+        on_item: Sequential callback ``(url, item) -> Any`` invoked by the
+            Warteschlange worker one episode at a time.
+        on_submit: Optional batch callback ``(urls, items) -> Any`` for the
+            legacy ``POST /api/submit`` endpoint.
+        client: Optional preconfigured ``AniworldClient`` instance.
+        queue_manager: Optional preconfigured ``QueueManager`` instance.
+        base_url: Default AniWorld base URL when ``client`` is not supplied.
+    """
     app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
-    active_client = client or AniworldClient()
-    submit_handler = on_submit or handle_selected_urls
-    active_queue = queue_manager or QueueManager(handler=on_item or handle_single_url)
+    active_client = client or AniworldClient(default_base_url=base_url)
+    has_handler = on_item is not None or queue_manager is not None
+    item_handler = on_item or _default_item_handler
+    submit_handler = on_submit or _default_submit_handler
+    active_queue = queue_manager or QueueManager(handler=item_handler)
 
     @app.after_request
     def _add_cors_headers(response: Response) -> Response:
@@ -112,47 +169,48 @@ def create_app(
             {
                 "ok": True,
                 "default_base_url": active_client.default_base_url,
+                "has_handler": has_handler,
             }
         )
 
     @app.get("/api/search")
     def api_search() -> Response:
         query = request.args.get("q", "")
-        base_url = request.args.get("base_url")
+        req_base_url = request.args.get("base_url")
         refresh = _is_truthy(request.args.get("refresh"))
-        result = active_client.search(query, base_url=base_url, refresh=refresh)
+        result = active_client.search(query, base_url=req_base_url, refresh=refresh)
         return jsonify(result)
 
     @app.get("/api/catalog")
     def api_catalog() -> Response:
-        base_url = request.args.get("base_url")
+        req_base_url = request.args.get("base_url")
         refresh = _is_truthy(request.args.get("refresh"))
-        entries = active_client.get_catalog(base_url=base_url, refresh=refresh)
+        entries = active_client.get_catalog(base_url=req_base_url, refresh=refresh)
         return jsonify({"count": len(entries), "results": entries})
 
     @app.get("/api/anime/<slug>")
     def api_anime_detail(slug: str) -> Response:
-        base_url = request.args.get("base_url")
+        req_base_url = request.args.get("base_url")
         refresh = _is_truthy(request.args.get("refresh"))
         data: dict[str, Any] = active_client.get_series(
-            slug, base_url=base_url, refresh=refresh
+            slug, base_url=req_base_url, refresh=refresh
         )
         return jsonify(data)
 
     @app.get("/api/anime/<slug>/season/<season_key>")
     def api_anime_season(slug: str, season_key: str) -> Response:
-        base_url = request.args.get("base_url")
+        req_base_url = request.args.get("base_url")
         refresh = _is_truthy(request.args.get("refresh"))
         data = active_client.get_season(
-            slug, season_key, base_url=base_url, refresh=refresh
+            slug, season_key, base_url=req_base_url, refresh=refresh
         )
         return jsonify(data)
 
     @app.get("/api/cover")
     def api_cover() -> Response:
         path = request.args.get("path", "")
-        base_url = request.args.get("base_url")
-        content, content_type = active_client.fetch_cover(path, base_url=base_url)
+        req_base_url = request.args.get("base_url")
+        content, content_type = active_client.fetch_cover(path, base_url=req_base_url)
         return Response(
             content,
             mimetype=content_type,
@@ -239,9 +297,46 @@ def create_app(
     return app
 
 
+def run_ui(
+    *,
+    on_item: Callable[[str, dict[str, Any]], Any] | None = None,
+    on_submit: Callable[[list[str], list[dict[str, Any]]], Any] | None = None,
+    host: str = "127.0.0.1",
+    port: int = 5050,
+    base_url: str = DEFAULT_BASE_URL,
+    open_browser: bool = False,
+    blocking: bool = True,
+) -> Flask | threading.Thread:
+    """Start the local AniWorld UI server, optionally wiring callbacks from ``src/main.py``.
+
+    When ``blocking=True`` (default), runs Flask in the current thread and returns
+    the ``Flask`` instance after shutdown. When ``blocking=False``, starts the
+    server in a daemon thread and returns that ``threading.Thread``.
+    """
+    app = create_app(on_item=on_item, on_submit=on_submit, base_url=base_url)
+    url = f"http://{host}:{port}"
+    print(f"AniWorld Übersicht läuft auf {url} (Basis-URL: {base_url})")
+
+    if open_browser:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+
+    if not blocking:
+        thread = threading.Thread(
+            target=app.run,
+            kwargs={"host": host, "port": port, "debug": False, "use_reloader": False},
+            name="aniworld-ui-server",
+            daemon=True,
+        )
+        thread.start()
+        return thread
+
+    app.run(host=host, port=port, debug=False, use_reloader=False)
+    return app
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Startet die lokale AniWorld.to Katalog-Übersicht."
+        description="Startet die lokale AniWorld.to Katalog- und Warteschlangen-UI (Dry-Run)."
     )
     parser.add_argument("--host", default="127.0.0.1", help="Bind-Host (Standard: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=5050, help="Port (Standard: 5050)")
@@ -257,16 +352,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    client = AniworldClient(default_base_url=args.base_url)
-    app = create_app(client=client)
-
-    url = f"http://{args.host}:{args.port}"
-    print(f"AniWorld Übersicht läuft auf {url} (Basis-URL: {client.default_base_url})")
-
-    if args.open:
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
-
-    app.run(host=args.host, port=args.port, debug=False, use_reloader=False)
+    run_ui(
+        host=args.host,
+        port=args.port,
+        base_url=args.base_url,
+        open_browser=args.open,
+    )
     return 0
 
 

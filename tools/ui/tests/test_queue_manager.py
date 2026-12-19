@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 import unittest
+from pathlib import Path
 
-from queue_manager import QueueManager
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from tools.ui.queue_manager import QueueManager
 
 
 def _make_item(ep: int, slug: str = "naruto") -> dict:

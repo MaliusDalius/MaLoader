@@ -2,16 +2,28 @@
 
 from __future__ import annotations
 
+import sys
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock
 
-from aniworld_client import (
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from tools.ui import (
+    DEFAULT_BASE_URL,
+    AniworldClient,
+    QueueManager,
+    create_app,
+    run_ui,
+)
+from tools.ui.aniworld_client import (
     AniworldBlockedError,
     AniworldNetworkError,
     AniworldNotFoundError,
 )
-from app import create_app
 
 
 class AppTests(unittest.TestCase):
@@ -70,8 +82,21 @@ class AppTests(unittest.TestCase):
         self.assertEqual(health.headers.get("Access-Control-Allow-Origin"), "*")
         self.assertEqual(
             health.get_json(),
-            {"ok": True, "default_base_url": "https://aniworld.to"},
+            {
+                "ok": True,
+                "default_base_url": "https://aniworld.to",
+                "has_handler": True,
+            },
         )
+
+        # Public package exports exist and default app reports has_handler=False
+        self.assertTrue(callable(run_ui))
+        self.assertEqual(AniworldClient.__name__, "AniworldClient")
+        self.assertEqual(QueueManager.__name__, "QueueManager")
+        self.assertEqual(DEFAULT_BASE_URL, "https://aniworld.to")
+        default_health = create_app(client=self.mock_client).test_client().get("/api/health")
+        self.assertEqual(default_health.status_code, 200)
+        self.assertFalse(default_health.get_json()["has_handler"])
 
     def test_search_and_catalog_endpoints(self) -> None:
         self.mock_client.search.return_value = {
@@ -209,7 +234,7 @@ class AppTests(unittest.TestCase):
         bad_scheme = self.client.post("/api/submit", json={"urls": ["javascript:alert(1)"]})
         self.assertEqual(bad_scheme.status_code, 400)
 
-        # Default url_handler.handle_selected_urls
+        # Default dry-run handler when on_submit is omitted
         default_app = create_app(client=self.mock_client).test_client()
         def_res = default_app.post(
             "/api/submit",
@@ -217,7 +242,7 @@ class AppTests(unittest.TestCase):
         )
         self.assertEqual(def_res.status_code, 200)
         self.assertTrue(def_res.get_json()["ok"])
-        self.assertIn("url_handler", def_res.get_json()["message"])
+        self.assertIn("Dry-Run", def_res.get_json()["message"])
 
         # Handler exception -> 500
         def failing_handler(_urls: list[str], _items: list[dict]) -> None:
