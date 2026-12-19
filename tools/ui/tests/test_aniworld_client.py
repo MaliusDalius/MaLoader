@@ -22,6 +22,7 @@ from tools.ui.aniworld_client import (
     normalize_base_url,
     normalize_lang_chip,
     normalize_language,
+    parse_browse_html,
     parse_catalog_html,
     parse_episodes_html,
     parse_search_html,
@@ -465,6 +466,60 @@ class ClientMockTests(unittest.TestCase):
         session.request.side_effect = requests.ConnectionError("DNS failed")
         with self.assertRaises(AniworldNetworkError):
             client.get_series("naruto")
+
+    def test_parse_browse_html_and_get_browse(self) -> None:
+        html = """
+        <div class="seriesListContainer">
+          <div class="series-card">
+            <a href="/anime/chainsaw-man">
+              <img data-src="/media/images/channel/desktop/chainsaw-man?format=jpg" src="data:image/gif;base64,R0lGOD" alt="Chainsaw Man">
+              <h3>Chainsaw Man</h3>
+              <span class="episode-badge">12</span>
+              <span class="lang-chip lang-chip--dub">
+                <svg title="Deutsch"><use href="#icon-flag-german"></use></svg>
+                <span class="lang-chip__txt">DUB</span>
+              </span>
+              <span class="lang-chip lang-chip--sub">
+                <svg title="Deutsch"><use href="#icon-flag-german"></use></svg>
+                <span class="lang-chip__txt">SUB</span>
+              </span>
+            </a>
+          </div>
+          <a href="/anime/other-show/staffel-1/episode-5">Folge 5</a>
+          <div class="seriesCoverBox">
+            <a href="/anime/stream/legacy-anime" title="Legacy Anime">
+              <img src="/public/img/cover/legacy.jpg" alt="Legacy Anime">
+              <img class="flag" src="/public/img/japanese-german.svg" title="Mit deutschen Untertiteln">
+            </a>
+          </div>
+          <a href="/anime/chainsaw-man">Chainsaw Man Duplicate</a>
+        </div>
+        """
+        cards = parse_browse_html(html, "https://aniworld.to")
+        self.assertEqual(len(cards), 2)
+        self.assertEqual(cards[0]["slug"], "chainsaw-man")
+        self.assertEqual(cards[0]["title"], "Chainsaw Man")
+        self.assertEqual(cards[0]["cover_path"], "/media/images/channel/desktop/chainsaw-man?format=jpg")
+        self.assertEqual([l["code"] for l in cards[0]["languages"]], ["ger-dub", "ger-sub"])
+        self.assertEqual(cards[1]["slug"], "legacy-anime")
+        self.assertEqual(cards[1]["cover_path"], "/public/img/cover/legacy.jpg")
+        self.assertEqual([l["code"] for l in cards[1]["languages"]], ["ger-sub"])
+
+        session = MagicMock()
+        session.request.return_value = self._make_response(200, text=html)
+        client = AniworldClient(session=session)
+        first = client.get_browse("popular")
+        second = client.get_browse("popular")
+        self.assertEqual(first["count"], 2)
+        self.assertEqual(second["source"], "/beliebte-animes")
+        self.assertEqual(session.request.call_count, 1)
+
+        with self.assertRaises(ValueError):
+            client.get_browse("invalid")
+
+        session.request.return_value = self._make_response(403, text="Cloudflare Just a moment...")
+        with self.assertRaises(AniworldBlockedError):
+            client.get_browse("new", refresh=True)
 
 
 if __name__ == "__main__":

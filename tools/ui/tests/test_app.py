@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 import unittest
@@ -14,8 +15,10 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from tools.ui import (
     DEFAULT_BASE_URL,
+    DEFAULT_SETTINGS,
     AniworldClient,
     QueueManager,
+    SettingsManager,
     create_app,
     run_ui,
 )
@@ -53,10 +56,44 @@ class AppTests(unittest.TestCase):
         self.assertEqual(root.status_code, 200)
         html_body = root.get_data(as_text=True)
         root.close()
-        self.assertIn("AniWorld Übersicht", html_body)
+        self.assertIn("MaLoader", html_body)
         for element_id in (
+            "browse-section",
+            "browse-grid",
+            "queue-progress-running",
+            "merger-progress-wrap",
             "tab-catalog-btn",
             "tab-queue-btn",
+            "tab-merger-btn",
+            "tab-settings-btn",
+            "merger-tab-panel",
+            "merger-tracks-list",
+            "merger-output-path",
+            "merger-run-btn",
+            "settings-tab-panel",
+            "settings-dirty-dot",
+            "settings-queue-running-notice",
+            "settings-feedback",
+            "setting-download-dir",
+            "setting-organize-folders",
+            "setting-overwrite",
+            "setting-keep-temp-files",
+            "setting-merge-languages",
+            "setting-deduplicate-audio",
+            "settings-languages-list",
+            "settings-hosters-list",
+            "settings-add-hoster-input",
+            "settings-add-hoster-btn",
+            "settings-hoster-suggestions",
+            "setting-downloader-backend",
+            "setting-merger-backend",
+            "setting-concurrent-fragments",
+            "setting-extractor-timeout",
+            "setting-extractor-headless",
+            "settings-status-card",
+            "settings-status-summary",
+            "settings-status-list",
+            "refresh-status-btn",
             "queue-tab-panel",
             "queue-progress-done",
             "queue-progress-error",
@@ -72,7 +109,10 @@ class AppTests(unittest.TestCase):
 
         app_js = self.client.get("/static/app.js")
         self.assertEqual(app_js.status_code, 200)
+        js_body = app_js.get_data(as_text=True)
         app_js.close()
+        for js_id in re.findall(r'document\.getElementById\("([^"]+)"\)', js_body):
+            self.assertIn(f'id="{js_id}"', html_body, f"Missing DOM id referenced in app.js: {js_id}")
 
         fav = self.client.get("/favicon.ico")
         self.assertEqual(fav.status_code, 204)
@@ -93,6 +133,8 @@ class AppTests(unittest.TestCase):
         self.assertTrue(callable(run_ui))
         self.assertEqual(AniworldClient.__name__, "AniworldClient")
         self.assertEqual(QueueManager.__name__, "QueueManager")
+        self.assertEqual(SettingsManager.__name__, "SettingsManager")
+        self.assertEqual(len(DEFAULT_SETTINGS), 13)
         self.assertEqual(DEFAULT_BASE_URL, "https://aniworld.to")
         default_health = create_app(client=self.mock_client).test_client().get("/api/health")
         self.assertEqual(default_health.status_code, 200)
@@ -277,6 +319,268 @@ class AppTests(unittest.TestCase):
         r503 = self.client.get("/api/anime/naruto")
         self.assertEqual(r503.status_code, 503)
         self.assertEqual(r503.get_json()["code"], "blocked")
+
+    def test_settings_endpoints_callbacks_and_status(self) -> None:
+        # Default app without status_provider -> status is None
+        plain_client = create_app(client=self.mock_client).test_client()
+        plain_get = plain_client.get("/api/settings")
+        self.assertEqual(plain_get.status_code, 200)
+        plain_data = plain_get.get_json()
+        self.assertEqual(plain_data["settings"], DEFAULT_SETTINGS)
+        self.assertEqual(plain_data["defaults"], DEFAULT_SETTINGS)
+        self.assertIsNone(plain_data["status"])
+
+        # App with initial_settings (including Path), on_settings_change, status_provider
+        callback_calls: list[dict] = []
+
+        def on_change(new_settings: dict) -> dict | None:
+            callback_calls.append(dict(new_settings))
+            if new_settings["download_dir"] == "normalize-me":
+                return {**new_settings, "download_dir": "normalized/dir"}
+            return None
+
+        def status_fn(settings: dict) -> dict:
+            return {
+                "browser": {"available": True, "detail": "Chromium"},
+                "downloader": {"available": True, "backend": settings["downloader_backend"]},
+                "mkvmerge": {"available": False},
+            }
+
+        custom_initial = {
+            "download_dir": Path("custom_downloads"),
+            "preferred_languages": ["ger-sub", "ger-dub"],
+            "concurrent_fragments": 6,
+            "extractor_timeout": 35,
+        }
+        received_items: list[dict] = []
+
+        app = create_app(
+            client=self.mock_client,
+            initial_settings=custom_initial,
+            on_settings_change=on_change,
+            status_provider=status_fn,
+            on_item=lambda _u, item: received_items.append(item) or {"ok": True},
+        )
+        client = app.test_client()
+
+        get_res = client.get("/api/settings")
+        self.assertEqual(get_res.status_code, 200)
+        data = get_res.get_json()
+        self.assertEqual(data["settings"]["download_dir"], "custom_downloads")
+        self.assertEqual(data["settings"]["preferred_languages"], ["ger-sub", "ger-dub"])
+        self.assertEqual(data["settings"]["concurrent_fragments"], 6)
+        self.assertEqual(data["settings"]["extractor_timeout"], 35.0)
+        self.assertEqual(data["defaults"]["download_dir"], "custom_downloads")
+        self.assertTrue(data["status"]["browser"]["available"])
+        self.assertEqual(data["status"]["downloader"]["backend"], "auto")
+
+        # Update settings via POST /api/settings (dedupes languages & hosters, normalizes case)
+        upd_res = client.post(
+            "/api/settings",
+            json={
+                "download_dir": "  my_anime  ",
+                "organize_folders": False,
+                "preferred_languages": ["GER-DUB", "eng-sub", "ger-dub"],
+                "merge_languages": False,
+                "deduplicate_audio_languages": False,
+                "preferred_hosters": ["VOE", "VidMoly", "voe"],
+                "downloader_backend": "yt-dlp",
+                "concurrent_fragments": 8,
+                "merger_backend": "mkvmerge",
+                "extractor_timeout": 45.5,
+                "extractor_headless": False,
+                "overwrite": False,
+                "keep_temp_files": True,
+            },
+        )
+        self.assertEqual(upd_res.status_code, 200)
+        upd_data = upd_res.get_json()
+        self.assertTrue(upd_data["ok"])
+        self.assertEqual(upd_data["settings"]["download_dir"], "my_anime")
+        self.assertEqual(upd_data["settings"]["preferred_languages"], ["ger-dub", "eng-sub"])
+        self.assertEqual(upd_data["settings"]["preferred_hosters"], ["voe", "vidmoly"])
+        self.assertEqual(upd_data["settings"]["downloader_backend"], "yt-dlp")
+        self.assertEqual(upd_data["settings"]["merger_backend"], "mkvmerge")
+        self.assertEqual(upd_data["settings"]["concurrent_fragments"], 8)
+        self.assertEqual(upd_data["settings"]["extractor_timeout"], 45.5)
+        self.assertEqual(upd_data["status"]["downloader"]["backend"], "yt-dlp")
+        self.assertEqual(len(callback_calls), 1)
+
+        # Callback returning normalized dict overrides committed settings
+        norm_res = client.post("/api/settings", json={"download_dir": "normalize-me"})
+        self.assertEqual(norm_res.status_code, 200)
+        self.assertEqual(norm_res.get_json()["settings"]["download_dir"], "normalized/dir")
+
+        # Queued episode receives current settings snapshot under item["settings"]
+        client.post(
+            "/api/queue/items",
+            json={"items": [{"url": "https://aniworld.to/anime/naruto/staffel-1/episode-1"}]},
+        )
+        client.post("/api/queue/start")
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and not received_items:
+            time.sleep(0.02)
+        self.assertEqual(len(received_items), 1)
+        self.assertEqual(received_items[0]["settings"]["download_dir"], "normalized/dir")
+        self.assertEqual(received_items[0]["settings"]["downloader_backend"], "yt-dlp")
+
+        # Reset restores initial_settings and calls on_settings_change
+        reset_res = client.post("/api/settings/reset")
+        self.assertEqual(reset_res.status_code, 200)
+        reset_data = reset_res.get_json()
+        self.assertTrue(reset_data["ok"])
+        self.assertEqual(reset_data["settings"]["download_dir"], "custom_downloads")
+        self.assertEqual(reset_data["settings"]["preferred_languages"], ["ger-sub", "ger-dub"])
+        self.assertEqual(len(callback_calls), 3)
+        self.assertEqual(callback_calls[-1]["download_dir"], "custom_downloads")
+
+    def test_settings_validation_and_callback_errors(self) -> None:
+        invalid_payloads = [
+            "not-a-dict",
+            {"unknown_field": 123},
+            {"download_dir": "   "},
+            {"preferred_languages": []},
+            {"preferred_languages": ["klingon-dub"]},
+            {"preferred_hosters": []},
+            {"preferred_hosters": ["bad hoster!"]},
+            {"downloader_backend": "wget"},
+            {"merger_backend": "handbrake"},
+            {"concurrent_fragments": 0},
+            {"concurrent_fragments": 17},
+            {"concurrent_fragments": True},
+            {"extractor_timeout": 1.0},
+            {"extractor_timeout": 200.0},
+            {"extractor_timeout": False},
+            {"merge_languages": "yes"},
+        ]
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload):
+                res = self.client.post("/api/settings", json=payload)
+                self.assertEqual(res.status_code, 400)
+                body = res.get_json()
+                self.assertEqual(body["code"], "invalid_request")
+                self.assertTrue(body["error"])
+
+        # Callback exception returns 500 and leaves active settings unchanged
+        def failing_change(_settings: dict) -> None:
+            raise RuntimeError("Speichern fehlgeschlagen")
+
+        err_client = create_app(
+            client=self.mock_client,
+            on_settings_change=failing_change,
+        ).test_client()
+        res_err = err_client.post("/api/settings", json={"download_dir": "new_dir"})
+        self.assertEqual(res_err.status_code, 500)
+        self.assertEqual(res_err.get_json()["code"], "settings_handler_error")
+        self.assertIn("Speichern fehlgeschlagen", res_err.get_json()["error"])
+        after = err_client.get("/api/settings").get_json()["settings"]
+        self.assertEqual(after["download_dir"], DEFAULT_SETTINGS["download_dir"])
+
+    def test_merge_endpoint_callbacks_dry_run_and_validation(self) -> None:
+        dry_client = create_app(client=self.mock_client).test_client()
+        dry_res = dry_client.post(
+            "/api/merge",
+            json={
+                "output_path": "downloads/ep1.mkv",
+                "inputs": [{"path": "tmp/ep1_ger.mp4", "language": "GER", "title": "Deutsch", "default": True}],
+            },
+        )
+        self.assertEqual(dry_res.status_code, 200)
+        dry_data = dry_res.get_json()
+        self.assertTrue(dry_data["ok"])
+        self.assertTrue(dry_data["dry_run"])
+        self.assertEqual(dry_data["input_count"], 1)
+
+        seen_jobs: list[dict] = []
+
+        def fake_merge(job: dict) -> dict:
+            seen_jobs.append(job)
+            return {"ok": True, "message": "Gemerged"}
+
+        custom_client = create_app(
+            client=self.mock_client,
+            on_merge=fake_merge,
+            initial_settings={"merger_backend": "mkvmerge", "overwrite": False},
+        ).test_client()
+        res = custom_client.post(
+            "/api/merge",
+            json={
+                "output_path": "  downloads/ep1.mkv  ",
+                "inputs": [
+                    {"path": " tmp/ger.mp4 ", "language": "GER", "title": "Deutsch", "default": True},
+                    {"path": "tmp/jpn.mp4"},
+                ],
+                "delete_sources": True,
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.get_json()["message"], "Gemerged")
+        self.assertEqual(len(seen_jobs), 1)
+        job = seen_jobs[0]
+        self.assertEqual(job["output_path"], "downloads/ep1.mkv")
+        self.assertEqual(job["backend"], "mkvmerge")
+        self.assertFalse(job["overwrite"])
+        self.assertTrue(job["delete_sources"])
+        self.assertEqual(job["inputs"][0], {"path": "tmp/ger.mp4", "language": "ger", "title": "Deutsch", "default": True})
+        self.assertEqual(job["inputs"][1], {"path": "tmp/jpn.mp4", "language": "und", "title": "", "default": False})
+        self.assertEqual(job["settings"]["merger_backend"], "mkvmerge")
+
+        for bad in (
+            "nope",
+            {"output_path": " ", "inputs": [{"path": "a.mp4"}]},
+            {"output_path": "out.mkv", "inputs": []},
+            {"output_path": "out.mkv", "inputs": [{"path": ""}]},
+            {"output_path": "out.mkv", "inputs": [{"path": "a.mp4"}], "backend": "invalid"},
+        ):
+            with self.subTest(bad=bad):
+                r = custom_client.post("/api/merge", json=bad)
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.get_json()["code"], "invalid_request")
+
+        def broken_merge(_job: dict) -> None:
+            raise RuntimeError("mkvmerge abgestürzt")
+
+        err_client = create_app(client=self.mock_client, on_merge=broken_merge).test_client()
+        err_res = err_client.post(
+            "/api/merge",
+            json={"output_path": "out.mkv", "inputs": [{"path": "a.mp4"}]},
+        )
+        self.assertEqual(err_res.status_code, 500)
+        self.assertEqual(err_res.get_json()["code"], "merge_handler_error")
+        self.assertIn("mkvmerge abgestürzt", err_res.get_json()["error"])
+
+    def test_browse_and_queue_progress_endpoints(self) -> None:
+        self.mock_client.get_browse.return_value = {
+            "category": "popular",
+            "base_url": "https://aniworld.to",
+            "source": "/beliebte-animes",
+            "count": 3,
+            "results": [
+                {"slug": "a", "title": "A"},
+                {"slug": "b", "title": "B"},
+                {"slug": "c", "title": "C"},
+            ],
+        }
+        res = self.client.get("/api/browse?category=popular&offset=1&limit=1")
+        self.assertEqual(res.status_code, 200)
+        body = res.get_json()
+        self.assertEqual(body["total"], 3)
+        self.assertEqual(body["count"], 1)
+        self.assertTrue(body["has_more"])
+        self.assertEqual(body["results"][0]["slug"], "b")
+
+        self.assertEqual(self.client.get("/api/browse?offset=-1").status_code, 400)
+        self.assertEqual(self.client.get("/api/browse?limit=999").status_code, 400)
+
+        url = "https://aniworld.to/anime/naruto/staffel-1/episode-1"
+        self.client.post("/api/queue/items", json={"items": [{"url": url}]})
+        prog_res = self.client.post(
+            "/api/queue/progress",
+            json={"url": url, "progress": 42.5, "message": "Downloading", "stage": "dl"},
+        )
+        self.assertEqual(prog_res.status_code, 200)
+        bad_prog = self.client.post("/api/queue/progress", json={"url": url, "progress": "fifty"})
+        self.assertEqual(bad_prog.status_code, 400)
 
 
 if __name__ == "__main__":

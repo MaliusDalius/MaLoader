@@ -171,6 +171,86 @@ class QueueManagerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             qm.clear("invalid")
 
+    def test_settings_snapshot_passed_per_episode(self) -> None:
+        lock = threading.Lock()
+        active_settings = {
+            "download_dir": "first",
+            "preferred_languages": ["ger-dub"],
+            "concurrent_fragments": 4,
+        }
+        first_started = threading.Event()
+        release_first = threading.Event()
+        captured: list[tuple[int | None, dict]] = []
+
+        def provider() -> dict:
+            with lock:
+                return dict(active_settings)
+
+        def handler(_url: str, item: dict) -> dict:
+            captured.append((item.get("episode"), item.get("settings")))
+            if item.get("episode") == 1:
+                first_started.set()
+                release_first.wait(timeout=2.0)
+            return {"ok": True}
+
+        qm = QueueManager(handler=handler, settings_provider=provider)
+        qm.add_items([_make_item(1), _make_item(2)])
+        qm.start()
+        self.assertTrue(first_started.wait(timeout=2.0))
+
+        # Mutate settings while episode 1 is running; episode 2 must see the new snapshot.
+        with lock:
+            active_settings["download_dir"] = "second"
+            active_settings["concurrent_fragments"] = 8
+
+        release_first.set()
+        _wait_until(lambda: not qm.snapshot()["running"])
+
+        self.assertEqual(len(captured), 2)
+        self.assertEqual(captured[0][0], 1)
+        self.assertEqual(captured[0][1]["download_dir"], "first")
+        self.assertEqual(captured[0][1]["concurrent_fragments"], 4)
+        self.assertEqual(captured[1][0], 2)
+        self.assertEqual(captured[1][1]["download_dir"], "second")
+        self.assertEqual(captured[1][1]["concurrent_fragments"], 8)
+
+    def test_live_progress_updates_and_overall_percent(self) -> None:
+        reported = threading.Event()
+        release = threading.Event()
+
+        def handler(_url: str, item: dict) -> dict:
+            if item.get("episode") == 1:
+                report = item["report_progress"]
+                report(-5, "Start", stage="Prep")
+                report(50, "Downloading...", stage="Download")
+                reported.set()
+                release.wait(timeout=2.0)
+                report(150, "Finalizing", stage="Merge")
+            return {"ok": True, "message": "Fertig"}
+
+        qm = QueueManager(handler=handler)
+        qm.add_items([_make_item(1), _make_item(2)])
+        qm.start()
+        self.assertTrue(reported.wait(timeout=2.0))
+
+        mid = qm.snapshot()
+        self.assertEqual(mid["current_item"]["progress"], 50.0)
+        self.assertEqual(mid["current_item"]["stage"], "Download")
+        self.assertEqual(mid["current_item"]["message"], "Downloading...")
+        self.assertEqual(mid["running_progress_percent"], 25.0)
+        self.assertEqual(mid["progress_percent"], 25)
+
+        release.set()
+        _wait_until(lambda: not qm.snapshot()["running"])
+        end = qm.snapshot()
+        self.assertEqual(end["done"], 2)
+        self.assertEqual(end["progress_percent"], 100)
+        self.assertEqual(end["items"][0]["progress"], 100.0)
+        self.assertEqual(end["items"][1]["progress"], 100.0)
+
+        with self.assertRaises(ValueError):
+            qm.update_progress(_make_item(1)["url"], progress=True)
+
 
 if __name__ == "__main__":
     unittest.main()
