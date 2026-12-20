@@ -288,7 +288,7 @@ class AppTests(unittest.TestCase):
 
         # Handler exception -> 500
         def failing_handler(_urls: list[str], _items: list[dict]) -> None:
-            raise RuntimeError("Tool abgestürzt")
+            raise RuntimeError("Tool crashed")
 
         err_client = create_app(client=self.mock_client, on_submit=failing_handler).test_client()
         err_res = err_client.post(
@@ -298,15 +298,15 @@ class AppTests(unittest.TestCase):
         self.assertEqual(err_res.status_code, 500)
         self.assertEqual(err_res.get_json()["code"], "handler_error")
         self.assertEqual(err_res.get_json()["error_code"], "errors.unexpected")
-        self.assertNotIn("Tool abgestürzt", err_res.get_json()["error"])
+        self.assertNotIn("Tool crashed", err_res.get_json()["error"])
 
     def test_error_mapping(self) -> None:
-        self.mock_client.search.side_effect = ValueError("Ungültige Anfrage")
+        self.mock_client.search.side_effect = ValueError("Invalid request")
         r400 = self.client.get("/api/search?q=")
         self.assertEqual(r400.status_code, 400)
         self.assertEqual(r400.get_json()["code"], "invalid_request")
 
-        self.mock_client.get_series.side_effect = AniworldNotFoundError("Nicht gefunden")
+        self.mock_client.get_series.side_effect = AniworldNotFoundError("Not found")
         r404 = self.client.get("/api/anime/unknown")
         self.assertEqual(r404.status_code, 404)
         self.assertEqual(r404.get_json()["code"], "not_found")
@@ -464,7 +464,7 @@ class AppTests(unittest.TestCase):
 
         # Callback exception returns 500 and leaves active settings unchanged
         def failing_change(_settings: dict) -> None:
-            raise RuntimeError("Speichern fehlgeschlagen")
+            raise RuntimeError("Save failed")
 
         err_client = create_app(
             client=self.mock_client,
@@ -474,7 +474,7 @@ class AppTests(unittest.TestCase):
         self.assertEqual(res_err.status_code, 500)
         self.assertEqual(res_err.get_json()["code"], "settings_handler_error")
         self.assertEqual(res_err.get_json()["error_code"], "errors.unexpected")
-        self.assertNotIn("Speichern fehlgeschlagen", res_err.get_json()["error"])
+        self.assertNotIn("Save failed", res_err.get_json()["error"])
         after = err_client.get("/api/settings").get_json()["settings"]
         self.assertEqual(after["download_dir"], DEFAULT_SETTINGS["download_dir"])
 
@@ -497,7 +497,7 @@ class AppTests(unittest.TestCase):
 
         def fake_merge(job: dict) -> dict:
             seen_jobs.append(job)
-            return {"ok": True, "message": "Gemerged"}
+            return {"ok": True, "message": "Merged"}
 
         custom_client = create_app(
             client=self.mock_client,
@@ -516,7 +516,7 @@ class AppTests(unittest.TestCase):
             },
         )
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.get_json()["message"], "Gemerged")
+        self.assertEqual(res.get_json()["message"], "Merged")
         self.assertEqual(len(seen_jobs), 1)
         job = seen_jobs[0]
         self.assertEqual(job["output_path"], "downloads/ep1.mkv")
@@ -540,7 +540,7 @@ class AppTests(unittest.TestCase):
                 self.assertEqual(r.get_json()["code"], "invalid_request")
 
         def broken_merge(_job: dict) -> None:
-            raise RuntimeError("mkvmerge abgestürzt")
+            raise RuntimeError("mkvmerge crashed")
 
         err_client = create_app(client=self.mock_client, on_merge=broken_merge).test_client()
         err_res = err_client.post(
@@ -550,7 +550,7 @@ class AppTests(unittest.TestCase):
         self.assertEqual(err_res.status_code, 500)
         self.assertEqual(err_res.get_json()["code"], "merge_handler_error")
         self.assertEqual(err_res.get_json()["error_code"], "errors.unexpected")
-        self.assertNotIn("mkvmerge abgestürzt", err_res.get_json()["error"])
+        self.assertNotIn("mkvmerge crashed", err_res.get_json()["error"])
 
     def test_browse_and_queue_progress_endpoints(self) -> None:
         self.mock_client.get_browse.return_value = {

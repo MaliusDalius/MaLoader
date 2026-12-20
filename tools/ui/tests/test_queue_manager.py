@@ -86,8 +86,8 @@ class QueueManagerTests(unittest.TestCase):
         def handler(url: str, _item: dict) -> dict:
             attempts[url] = attempts.get(url, 0) + 1
             if url.endswith("episode-2") and attempts[url] == 1:
-                raise RuntimeError("Temporärer Fehler")
-            return {"ok": True, "message": "Fertig"}
+                raise RuntimeError("Temporary error")
+            return {"ok": True, "message": "Done"}
 
         qm = QueueManager(handler=handler)
         qm.add_items([_make_item(1), _make_item(2), _make_item(3)])
@@ -226,7 +226,7 @@ class QueueManagerTests(unittest.TestCase):
                 reported.set()
                 release.wait(timeout=2.0)
                 report(150, "Finalizing", stage="Merge")
-            return {"ok": True, "message": "Fertig"}
+            return {"ok": True, "message": "Done"}
 
         qm = QueueManager(handler=handler)
         qm.add_items([_make_item(1), _make_item(2)])

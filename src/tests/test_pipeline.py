@@ -358,7 +358,7 @@ class DownloaderTests(unittest.TestCase):
                     return {"requested_downloads": [{"filepath": str(raw_file)}]}
 
             status = DownloaderStatus(
-                available_backend="yt-dlp (Python-API)",
+                available_backend="yt-dlp (Python API)",
                 yt_dlp_python=True,
                 yt_dlp_cli=None,
                 ffmpeg_path=Path("C:/bin/ffmpeg.exe"),
@@ -367,7 +367,7 @@ class DownloaderTests(unittest.TestCase):
             with (
                 mock.patch("src.downloader.detect_downloader_status", return_value=status),
                 mock.patch.dict(sys.modules, {"yt_dlp": fake_yt_dlp}),
-                mock.patch("src.downloader._remux_and_tag_mkv", return_value=out_file) as mock_tag,
+                mock.patch("src.downloader.remux_and_tag_mkv", return_value=out_file) as mock_tag,
             ):
                 got = download_stream(
                     "https://cdn.example.com/master.m3u8",
@@ -505,7 +505,7 @@ class DownloaderTests(unittest.TestCase):
                     return {"requested_downloads": [{"filepath": str(raw_file)}]}
 
             status = DownloaderStatus(
-                available_backend="yt-dlp (Python-API)",
+                available_backend="yt-dlp (Python API)",
                 yt_dlp_python=True,
                 yt_dlp_cli=None,
                 ffmpeg_path=Path("C:/bin/ffmpeg.exe"),
@@ -514,7 +514,7 @@ class DownloaderTests(unittest.TestCase):
             with (
                 mock.patch("src.downloader.detect_downloader_status", return_value=status),
                 mock.patch.dict(sys.modules, {"yt_dlp": fake_yt_dlp}),
-                mock.patch("src.downloader._remux_and_tag_mkv", return_value=out_file),
+                mock.patch("src.downloader.remux_and_tag_mkv", return_value=out_file),
             ):
                 download_stream(
                     "https://cdn.example.com/master.m3u8",

@@ -175,7 +175,6 @@ class _EpisodeHosterParser(HTMLParser):
         self.iframe_urls: list[str] = []
 
         self._stack: list[dict[str, object]] = []
-        self._in_lang_box_depth = 0
         self._active_entry: dict[str, object] | None = None
         self._active_entry_depth = 0
         self._in_h4 = False
@@ -228,9 +227,6 @@ class _EpisodeHosterParser(HTMLParser):
             if usable:
                 self.iframe_urls.append(usable)
             return
-
-        if tag_l == "div" and ("changeLanguageBox" in classes or "changelanguagebox" in attr_dict.get("class", "").lower()):
-            self._in_lang_box_depth = len(self._stack) + 1
 
         # Record legacy language key mappings from changeLanguageBox images
         if tag_l == "img" and attr_dict.get("data-lang-key"):
@@ -313,10 +309,6 @@ class _EpisodeHosterParser(HTMLParser):
                 self._active_entry = entry
                 self._active_entry_depth = len(self._stack) + 1
         elif self._active_entry is not None:
-            if tag_l == "a" and not self._active_entry.get("target"):
-                href = (attr_dict.get("href") or "").strip()
-                if href:
-                    self._active_entry["target"] = href
             if tag_l == "h4":
                 self._in_h4 = True
                 self._h4_parts = []
@@ -372,9 +364,6 @@ class _EpisodeHosterParser(HTMLParser):
 
         if self._stack:
             self._stack.pop()
-
-        if self._in_lang_box_depth and len(self._stack) < self._in_lang_box_depth:
-            self._in_lang_box_depth = 0
 
         if (
             self._last_chip_container_depth is not None
@@ -485,7 +474,6 @@ def resolve_episode_sources(
             {"url": repr(episode_url)},
         )
 
-    http = session or requests.Session()
     headers = {
         "User-Agent": DEFAULT_USER_AGENT,
         "Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
@@ -493,7 +481,11 @@ def resolve_episode_sources(
     }
 
     try:
-        response = http.get(cleaned_url, headers=headers, timeout=config.request_timeout)
+        if session is not None:
+            response = session.get(cleaned_url, headers=headers, timeout=config.request_timeout)
+        else:
+            with requests.Session() as http:
+                response = http.get(cleaned_url, headers=headers, timeout=config.request_timeout)
     except requests.RequestException as exc:
         raise AniworldNetworkError(
             f"Connection to {parsed.netloc} failed: {exc}",

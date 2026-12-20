@@ -64,7 +64,7 @@ def detect_downloader_status() -> DownloaderStatus:
     ffmpeg_path = find_tool("ffmpeg")
 
     if yt_dlp_python:
-        available = "yt-dlp (Python-API)"
+        available = "yt-dlp (Python API)"
     elif yt_dlp_cli is not None:
         available = "yt-dlp (CLI)"
     elif ffmpeg_path is not None:
@@ -287,10 +287,6 @@ def remux_and_tag_mkv(
 
     os.replace(tmp_path, output_path)
     return output_path
-
-
-# Backward-compatible private alias used by existing tests.
-_remux_and_tag_mkv = remux_and_tag_mkv
 
 
 def _parse_cli_progress_line(line: str) -> tuple[float | None, str]:
@@ -711,7 +707,7 @@ def download_stream(
             if status.ffmpeg_path is not None:
                 if progress_callback is not None:
                     progress_callback(96.0, t("pipeline.msg.remux_tagging", lang=lang))
-                tagged = _remux_and_tag_mkv(
+                tagged = remux_and_tag_mkv(
                     raw_path,
                     target_path,
                     ffmpeg_path=status.ffmpeg_path,

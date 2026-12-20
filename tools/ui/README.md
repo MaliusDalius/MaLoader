@@ -1,22 +1,22 @@
 # `tools.ui`
 
-Eigenständige Web-UI für **MaLoader** (Katalog, Warteschlange, MKV-Merger, Einstellungen). Importiert keine anderen Projektmodule; alle Anbindungen laufen über Callbacks.
+Standalone Flask web UI for **MaLoader** (Catalog, Queue, MKV Merger, Settings). It does not import other project modules; all integrations are injected via callbacks.
 
-## Einbindung
+## Integration
 
 ```python
-from tools.ui import run_ui  # oder create_app
+from tools.ui import run_ui  # or create_app
 
 
 def on_item(url: str, item: dict) -> dict:
-    # Läuft sequenziell; aktive Einstellungen liegen in item["settings"].
-    item["report_progress"](50, "Lädt...", stage="Download")
-    return {"ok": True, "message": "Fertig"}
+    # Runs sequentially; active settings are available in item["settings"].
+    item["report_progress"](50, "Downloading...", stage="Download")
+    return {"ok": True, "message": "Done"}
 
 
 def on_merge(job: dict) -> dict:
     # job: output_path, inputs, backend, overwrite, delete_sources, settings
-    return {"ok": True, "message": "MKV erstellt"}
+    return {"ok": True, "message": "MKV created"}
 
 
 def on_settings_change(settings: dict) -> dict | None:
@@ -39,17 +39,18 @@ run_ui(
 
 Exports: `create_app`, `run_ui`, `AniworldClient`, `QueueManager`, `SettingsManager`, `DEFAULT_SETTINGS`, `DEFAULT_BASE_URL`.
 
-## API & URL-Parameter
+## API & URL Parameters
 
-- **Katalog:** `GET /api/health`, `/api/browse?category=popular|new|all&offset=&limit=`, `/api/search?q=`, `/api/catalog`, `/api/anime/<slug>`, `/api/anime/<slug>/season/<key>`, `/api/cover?path=`, `POST /api/cache/clear`, `POST /api/submit`
-- **Warteschlange:** `GET /api/queue`, `POST /api/queue/{items,remove,reorder,progress,start,stop,retry,clear}`
-- **MKV-Merger:** `POST /api/merge`
-- **Einstellungen:** `GET /api/settings`, `POST /api/settings`, `POST /api/settings/reset`
-- **UI-Parameter:** `?embed=1`, `?tab=queue|merger|settings`, `?q=<Suche>`, `?slug=<slug>`
+- **Catalog:** `GET /api/health`, `/api/browse?category=popular|new|all&offset=&limit=`, `/api/search?q=`, `/api/catalog`, `/api/anime/<slug>`, `/api/anime/<slug>/season/<key>`, `/api/cover?path=`, `POST /api/cache/clear`, `POST /api/submit`
+- **Queue:** `GET /api/queue`, `POST /api/queue/{items,remove,reorder,progress,start,stop,retry,clear}`
+- **MKV Merger:** `POST /api/merge`
+- **Settings:** `GET /api/settings`, `POST /api/settings`, `POST /api/settings/reset`
+- **i18n:** `GET /api/i18n?lang=en|de`
+- **UI Parameters:** `?embed=1`, `?tab=queue|merger|settings`, `?q=<query>`, `?slug=<slug>`
 
 ## Standalone & Tests
 
-```powershell
+```bash
 python tools/ui/app.py --open
 python -m unittest discover -s tools/ui/tests -v
 ```

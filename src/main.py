@@ -75,7 +75,7 @@ def build_ui_status(
         if downloader.yt_dlp_python:
             dl_detail_key = "status.detail.yt_dlp_python_installed"
             dl_detail_params = {}
-            dl_detail = "yt-dlp Python API"
+            dl_detail = t(dl_detail_key, "en")
         elif downloader.yt_dlp_cli:
             dl_detail_key = "status.detail.yt_dlp_cli"
             dl_detail_params = {"path": str(downloader.yt_dlp_cli)}
@@ -322,9 +322,8 @@ def download_episode(
     config: AppConfig | None = None,
 ) -> Path:
     """Convenience helper to download a single stream URL into ``output_dir``."""
-    cfg = config or AppConfig(download_dir=Path(output_dir))
-    if output_dir != DOWNLOAD_DIR and config is None:
-        cfg.download_dir = Path(output_dir)
+    out_path = Path(output_dir)
+    cfg = config or AppConfig(download_dir=out_path, temp_dir=out_path / ".tmp")
     target_path = build_episode_output_path(item, cfg)
     return download_stream(m3u8_url, target_path, config=cfg)
 

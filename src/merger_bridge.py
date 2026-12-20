@@ -229,7 +229,6 @@ def _mux_mixed_tracks(
     *,
     backend_name: str,
     tool_paths: Any,
-    merger: MkvMerger,
 ) -> list[str]:
     """Losslessly mux a single file or mixed video/audio/subtitle inputs into MKV."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -479,7 +478,6 @@ def merge_manual_job(
                 output_path,
                 backend_name=backend_name,
                 tool_paths=tool_paths,
-                merger=merger,
             )
 
         if delete_sources and output_path.is_file():
