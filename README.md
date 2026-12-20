@@ -26,7 +26,7 @@ A local web UI and automated pipeline to browse anime catalogs, detect HLS/DASH 
 ### Installation
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/MaliusDalius/MaLoader.git
 cd MaLoader
 pip install -r requirements.txt
 ```
@@ -119,6 +119,10 @@ MaLoader/
     ├── extractor/           # Zero-dependency headless CDP stream detector
     └── merger/              # Zero-dependency mkv_merger library & CLI
 ```
+
+## License
+
+MIT License — see [LICENSE](LICENSE).
 
 ## Disclaimer
 

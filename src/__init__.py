@@ -8,11 +8,14 @@ from .pipeline import EpisodePipeline
 if TYPE_CHECKING:
     from .main import build_ui_status, check_preflight, create_ui_app
 
+__version__ = "0.1.0"
+
 __all__ = [
     "AppConfig",
     "EpisodePipeline",
     "LANGUAGE_PROFILES",
     "LanguageProfile",
+    "__version__",
     "build_ui_status",
     "check_preflight",
     "create_ui_app",
