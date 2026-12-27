@@ -7,14 +7,16 @@ from .pipeline import EpisodePipeline
 
 if TYPE_CHECKING:
     from .main import build_ui_status, check_preflight, create_ui_app
+    from .terminal_ui import TerminalStatusDisplay
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "AppConfig",
     "EpisodePipeline",
     "LANGUAGE_PROFILES",
     "LanguageProfile",
+    "TerminalStatusDisplay",
     "__version__",
     "build_ui_status",
     "check_preflight",
@@ -23,6 +25,10 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:
+    if name == "TerminalStatusDisplay":
+        from .terminal_ui import TerminalStatusDisplay
+
+        return TerminalStatusDisplay
     if name in {"build_ui_status", "check_preflight", "create_ui_app"}:
         from . import main as _main
 

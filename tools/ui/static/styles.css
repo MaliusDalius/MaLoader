@@ -40,6 +40,28 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.col-quality { width: 220px; }
+.ep-quality-cell { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.quality-check-btn { padding: 2px 8px; font-size: 11px; border: 1px solid var(--border-strong); }
+.quality-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--info-bg);
+  border: 1px solid var(--info-bd);
+  color: var(--text);
+  white-space: nowrap;
+}
+.quality-pill.is-error {
+  background: var(--err-bg);
+  border-color: var(--err-bd);
+  color: var(--err);
+  white-space: normal;
+}
+
 .hidden { display: none !important; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); }

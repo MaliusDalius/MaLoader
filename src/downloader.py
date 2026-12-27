@@ -39,6 +39,22 @@ _CLI_PROGRESS_TEMPLATE = (
 _UNKNOWN_MARKERS = frozenset({"", "n/a", "na", "unknown", "none"})
 
 
+class _SilentYtdlpLogger:
+    """No-op logger suppressing raw yt-dlp console spam while keeping progress_hooks."""
+
+    def debug(self, _msg: str) -> None:
+        return None
+
+    def info(self, _msg: str) -> None:
+        return None
+
+    def warning(self, _msg: str) -> None:
+        return None
+
+    def error(self, _msg: str) -> None:
+        return None
+
+
 @dataclass(frozen=True)
 class DownloaderStatus:
     """Availability report for yt-dlp (Python/CLI) and FFmpeg fallback."""
@@ -328,6 +344,7 @@ def _download_with_yt_dlp(
     concurrent_fragments: int,
     status: DownloaderStatus,
     lang: str = "en",
+    verbose: bool = False,
     progress_callback: DownloadProgressCallback | None = None,
 ) -> Path:
     """Download using yt-dlp Python API (preferred) or CLI binary with live progress."""
@@ -357,6 +374,11 @@ def _download_with_yt_dlp(
             "http_headers": headers,
             "progress_hooks": [_hook],
         }
+        if not verbose:
+            ydl_opts["quiet"] = True
+            ydl_opts["no_warnings"] = True
+            ydl_opts["noprogress"] = True
+            ydl_opts["logger"] = _SilentYtdlpLogger()
         if ffmpeg_path is not None:
             ydl_opts["ffmpeg_location"] = str(ffmpeg_path)
 
@@ -701,6 +723,7 @@ def download_stream(
             concurrent_fragments=cfg.concurrent_fragments,
             status=status,
             lang=lang,
+            verbose=cfg.verbose,
             progress_callback=_scaled_yt_progress if progress_callback is not None else None,
         )
         try:

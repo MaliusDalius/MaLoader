@@ -3,11 +3,26 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, replace
+import sys
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def get_runtime_base_dir() -> Path:
+    """Return the base directory for user-writable runtime folders (e.g. downloads/).
+
+    Uses ``Path.cwd()`` when running from a frozen PyInstaller binary or an
+    installed wheel in site-packages, and ``PROJECT_ROOT`` for source checkouts.
+    """
+    if getattr(sys, "frozen", False):
+        return Path.cwd()
+    root_parts = {part.lower() for part in PROJECT_ROOT.parts}
+    if "site-packages" in root_parts or "dist-packages" in root_parts:
+        return Path.cwd()
+    return PROJECT_ROOT
 
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -107,8 +122,8 @@ MergerBackend = Literal["auto", "mkvmerge", "ffmpeg"]
 class AppConfig:
     """Runtime configuration connecting UI, resolver, extractor, downloader, and merger."""
 
-    download_dir: Path = PROJECT_ROOT / "downloads"
-    temp_dir: Path = PROJECT_ROOT / "downloads" / ".tmp"
+    download_dir: Path = field(default_factory=lambda: get_runtime_base_dir() / "downloads")
+    temp_dir: Path = field(default_factory=lambda: get_runtime_base_dir() / "downloads" / ".tmp")
     host: str = "127.0.0.1"
     port: int = 5050
     base_url: str = "https://aniworld.to"
@@ -120,6 +135,7 @@ class AppConfig:
         "eng-sub",
         "jap-dub",
     )
+    download_all_languages: bool = False
     merge_languages: bool = True
     deduplicate_audio_languages: bool = True
     preferred_hosters: tuple[str, ...] = (
@@ -141,6 +157,7 @@ class AppConfig:
     overwrite: bool = True
     keep_temp_files: bool = False
     organize_folders: bool = True
+    verbose: bool = False
     request_timeout: tuple[int, int] = (8, 15)
 
     def to_ui_settings(self) -> dict[str, Any]:
@@ -149,6 +166,7 @@ class AppConfig:
             "download_dir": str(self.download_dir),
             "organize_folders": bool(self.organize_folders),
             "preferred_languages": list(self.preferred_languages),
+            "download_all_languages": bool(self.download_all_languages),
             "merge_languages": bool(self.merge_languages),
             "deduplicate_audio_languages": bool(self.deduplicate_audio_languages),
             "preferred_hosters": list(self.preferred_hosters),
@@ -175,6 +193,7 @@ class AppConfig:
 
         for bool_field in (
             "organize_folders",
+            "download_all_languages",
             "merge_languages",
             "deduplicate_audio_languages",
             "extractor_headless",
@@ -211,7 +230,7 @@ def _resolve_download_dir(raw_dir: str | Path) -> Path:
     path = Path(text)
     if path.is_absolute():
         return path
-    return (PROJECT_ROOT / path).resolve()
+    return (get_runtime_base_dir() / path).resolve()
 
 
 def sanitize_filename(name: str) -> str:

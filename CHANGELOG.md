@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.0] - 2026-12-27
+
+### Added
+- **Installable `maloader` CLI & Standalone Releases**: Added `pyproject.toml` (`maloader` console entry point), `scripts/build_release.py` (PyInstaller `--onefile` archives + SHA-256 checksums), and multi-OS GitHub Actions release builds (Windows, Linux, macOS + Python wheel/sdist).
+- **Quiet Single-Line Terminal Progress, CLI & Interactive TUI**: Replaced noisy terminal logs with an in-place single-line progress bar (`src/terminal_ui.py`), silenced HTTP/`yt-dlp` spam by default (`--verbose` restores full logs), and added subcommands (`search`, `info`, `download`, `merge`, `probe`, `tui`) plus an interactive terminal UI (`src/tui.py`).
+- **Download & Merge All Available Languages**: Added `download_all_languages` / `--all-languages` (and `--no-dedupe-audio`) across Web UI, TUI, CLI, resolver, and merger bridge to automatically fetch all available dub/sub variants of an episode and mux them into one `.mkv`.
+- **Real Stream Quality Inspection (`ffprobe`)**: Added `src/quality_probe.py`, `maloader probe`, TUI `[6] Inspect Quality`, and Web UI `POST /api/probe` + Quality column to inspect actual resolution, FPS, video/audio codecs, bitrates, channels, and HLS master variants.
+
+### Changed
+- **End-to-End Orchestration & Web UI Sync**: Wired `src/` modules (`config`, `resolver`, `extractor_bridge`, `downloader`, `merger_bridge`, `pipeline`, `main`) cleanly into the updated `tools/ui` live progress, settings, and standalone MKV merger APIs.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added

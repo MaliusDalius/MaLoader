@@ -102,6 +102,10 @@
   "series.no_episodes": "Keine Episoden für die aktuelle Auswahl gefunden.",
   "series.col_title": "Titel",
   "series.col_languages": "Sprachen",
+  "series.col_quality": "Qualität",
+  "series.check_quality": "Prüfen",
+  "series.checking_quality": "Prüfe...",
+  "series.quality_unavailable": "Nicht verfügbar",
   "series.select_visible_aria": "Alle angezeigten Einträge auswählen",
   "series.select_episode_aria": "Folge {number} auswählen",
   "series.selection_aria": "Auswahl",
@@ -173,6 +177,8 @@
   "merger.finalized": "Finalisiert",
   "merger.step_progress": "Merge-Schritt {step}/{total} ({percent} %)",
 
+  "probe.dry_run_msg": "Kein Probe-Callback registriert (Dry-Run).",
+
   "settings.title": "Einstellungen",
   "settings.queue_running_notice": "Die Warteschlange läuft – gespeicherte Änderungen greifen ab der nächsten Folge.",
   "settings.saving": "Speichere Einstellungen...",
@@ -199,6 +205,8 @@
   "settings.headless_title": "Headless-Modus",
   "settings.headless_desc": "Browser läuft unsichtbar im Hintergrund.",
   "settings.languages_title": "Sprachen & Multi-Audio",
+  "settings.all_langs_title": "Alle verfügbaren Sprachen laden",
+  "settings.all_langs_desc": "Lädt und merged automatisch jede verfügbare Dub-/Sub-Variante einer Folge.",
   "settings.merge_langs_title": "Mehrere Sprachen zusammenführen",
   "settings.merge_langs_desc": "Erzeugt eine MKV mit allen passenden Tonspuren.",
   "settings.dedupe_audio_title": "Doppelte Tonspuren vermeiden",
@@ -300,6 +308,11 @@
   "errors.merger.ffmpeg_missing": "FFmpeg ist nicht verfügbar.",
   "errors.merger.ffmpeg_failed": "FFmpeg-Muxing fehlgeschlagen (Exit-Code {code}): {detail}",
   "errors.merger.unsupported_backend": "Nicht unterstütztes Merger-Backend: {backend}",
+
+  "errors.probe.ffprobe_missing": "ffprobe wurde nicht gefunden. Bitte FFmpeg installieren (z. B. 'winget install Gyan.FFmpeg').",
+  "errors.probe.ffprobe_failed": "ffprobe fehlgeschlagen: {detail}",
+  "errors.probe.file_not_found": "Datei nicht gefunden: {path}",
+  "errors.probe.invalid_target": "Entweder 'url' oder 'path' muss angegeben werden.",
 
   "errors.resolver.invalid_episode_url": "Ungültige Episoden-URL: {url}",
 

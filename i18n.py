@@ -3,13 +3,32 @@
 from __future__ import annotations
 
 import json
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 DEFAULT_LANG = "en"
 SUPPORTED_LANGS: tuple[str, ...] = ("en", "de")
-LOCALES_DIR = Path(__file__).resolve().parent / "locales"
+
+
+def _resolve_locales_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            frozen_dir = Path(meipass) / "locales"
+            if frozen_dir.is_dir():
+                return frozen_dir
+    pkg_dir = Path(__file__).resolve().parent / "locales"
+    if pkg_dir.is_dir():
+        return pkg_dir
+    shared_dir = Path(sys.prefix) / "share" / "maloader" / "locales"
+    if shared_dir.is_dir():
+        return shared_dir
+    return pkg_dir
+
+
+LOCALES_DIR = _resolve_locales_dir()
 
 
 def normalize_lang(lang: str | None) -> str:

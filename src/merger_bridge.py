@@ -106,6 +106,7 @@ def merge_episode_variants(
         audio_languages=audio_langs,
         subtitle_languages=sub_langs,
         backend=config.merger_backend,
+        keep_all_matching_audio=not config.deduplicate_audio_languages,
         overwrite=True,
         on_duration_mismatch="warn",
     )

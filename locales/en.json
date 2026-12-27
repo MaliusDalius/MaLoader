@@ -102,6 +102,10 @@
   "series.no_episodes": "No episodes found for the current selection.",
   "series.col_title": "Title",
   "series.col_languages": "Languages",
+  "series.col_quality": "Quality",
+  "series.check_quality": "Check",
+  "series.checking_quality": "Checking...",
+  "series.quality_unavailable": "Unavailable",
   "series.select_visible_aria": "Select all displayed entries",
   "series.select_episode_aria": "Select episode {number}",
   "series.selection_aria": "Selection",
@@ -173,6 +177,8 @@
   "merger.finalized": "Finalized",
   "merger.step_progress": "Merge step {step}/{total} ({percent} %)",
 
+  "probe.dry_run_msg": "No probe callback registered (dry-run).",
+
   "settings.title": "Settings",
   "settings.queue_running_notice": "The queue is running — saved changes apply starting with the next episode.",
   "settings.saving": "Saving settings...",
@@ -199,6 +205,8 @@
   "settings.headless_title": "Headless mode",
   "settings.headless_desc": "Runs the browser invisibly in the background.",
   "settings.languages_title": "Languages & multi-audio",
+  "settings.all_langs_title": "Download all available languages",
+  "settings.all_langs_desc": "Automatically fetches and merges every available dub/sub of each episode.",
   "settings.merge_langs_title": "Merge multiple languages",
   "settings.merge_langs_desc": "Creates one MKV with all matching audio tracks.",
   "settings.dedupe_audio_title": "Avoid duplicate audio tracks",
@@ -300,6 +308,11 @@
   "errors.merger.ffmpeg_missing": "FFmpeg is not available.",
   "errors.merger.ffmpeg_failed": "FFmpeg muxing failed (exit code {code}): {detail}",
   "errors.merger.unsupported_backend": "Unsupported merger backend: {backend}",
+
+  "errors.probe.ffprobe_missing": "ffprobe was not found. Install FFmpeg (e.g. 'winget install Gyan.FFmpeg').",
+  "errors.probe.ffprobe_failed": "ffprobe failed: {detail}",
+  "errors.probe.file_not_found": "File not found: {path}",
+  "errors.probe.invalid_target": "Either 'url' or 'path' must be provided.",
 
   "errors.resolver.invalid_episode_url": "Invalid episode URL: {url}",
 

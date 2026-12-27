@@ -20,7 +20,10 @@ from .config import (
 from .downloader import download_stream
 from .extractor_bridge import extract_streams_for_languages
 from .merger_bridge import DownloadedVariant, merge_episode_variants, merge_manual_job
+from .quality_probe import probe_episode as _probe_episode
+from .quality_probe import probe_local_file as _probe_local_file
 from .resolver import resolve_episode_sources, select_target_languages
+from .terminal_ui import TerminalStatusDisplay, format_episode_label
 
 logger = logging.getLogger(__name__)
 
@@ -28,14 +31,30 @@ logger = logging.getLogger(__name__)
 class EpisodePipeline:
     """Orchestrates resolve -> extract -> download -> tag -> merge for each episode."""
 
-    def __init__(self, config: AppConfig | None = None) -> None:
+    def __init__(
+        self,
+        config: AppConfig | None = None,
+        *,
+        terminal_display: TerminalStatusDisplay | None = None,
+    ) -> None:
         self._lock = threading.RLock()
         self._config = config or AppConfig()
+        self._terminal_display = terminal_display
 
     @property
     def config(self) -> AppConfig:
         with self._lock:
             return self._config
+
+    @property
+    def terminal_display(self) -> TerminalStatusDisplay | None:
+        with self._lock:
+            return self._terminal_display
+
+    def set_terminal_display(self, display: TerminalStatusDisplay | None) -> None:
+        """Attach or detach the terminal status display in a thread-safe manner."""
+        with self._lock:
+            self._terminal_display = display
 
     def update_from_ui_settings(self, settings: dict[str, Any]) -> AppConfig:
         """Atomically apply UI settings so subsequent episodes use the new config."""
@@ -46,6 +65,31 @@ class EpisodePipeline:
     def merge_job(self, job: dict[str, Any]) -> dict[str, Any]:
         """Handle a manual merge request dispatched by the UI's MKV-Merger tab."""
         return merge_manual_job(job, self.config)
+
+    def probe_episode(self, job: dict[str, Any]) -> dict[str, Any]:
+        """Inspect real video/audio quality for an episode URL or local file."""
+        if not isinstance(job, dict):
+            raise ValueError("Expected a probe job object.")
+        lang = normalize_lang(job.get("lang"))
+        active_config = self.config
+        if isinstance(job.get("settings"), dict):
+            active_config = active_config.with_ui_settings(job["settings"])
+
+        raw_path = str(job.get("path") or "").strip()
+        raw_url = str(job.get("url") or "").strip()
+        if raw_path:
+            report = _probe_local_file(raw_path)
+        elif raw_url:
+            all_langs = bool(job.get("all_languages", True))
+            report = _probe_episode(raw_url, active_config, all_languages=all_langs, lang=lang)
+        else:
+            from i18n import AppValueError
+
+            raise AppValueError(
+                "errors.probe.invalid_target",
+                "Either 'url' or 'path' must be provided.",
+            )
+        return {"ok": True, **report.to_dict()}
 
     def process_episode(
         self,
@@ -60,19 +104,69 @@ class EpisodePipeline:
         lang = normalize_lang(item.get("lang") if isinstance(item, dict) else None)
         raw_reporter = item.get("report_progress") if isinstance(item, dict) else None
 
+        display = self.terminal_display
+        active_display = display if (display is not None and display.enabled) else None
+        ep_label = format_episode_label(url, item)
+        q_index = item.get("queue_index") if isinstance(item, dict) else None
+        q_total = item.get("queue_total") if isinstance(item, dict) else None
+
+        if active_display is not None:
+            active_display.begin_episode(
+                ep_label,
+                index=q_index if isinstance(q_index, int) and not isinstance(q_index, bool) else None,
+                total=q_total if isinstance(q_total, int) and not isinstance(q_total, bool) else None,
+            )
+
         def _report(
             progress: float | None = None,
             message: str | None = None,
             *,
             stage: str | None = None,
         ) -> None:
-            if not callable(raw_reporter):
-                return
-            try:
-                raw_reporter(progress, message, stage=stage)
-            except Exception:
-                pass
+            if callable(raw_reporter):
+                try:
+                    raw_reporter(progress, message, stage=stage)
+                except Exception:
+                    pass
+            if active_display is not None:
+                try:
+                    active_display.update(progress, message, stage=stage)
+                except Exception:
+                    pass
 
+        finished = False
+
+        def _finish(result: dict[str, Any]) -> dict[str, Any]:
+            nonlocal finished
+            if not finished and active_display is not None:
+                finished = True
+                ok = bool(result.get("ok"))
+                summary = str(result.get("message") or result.get("error") or "")
+                try:
+                    active_display.finish_episode(ok=ok, summary=summary, label=ep_label)
+                except Exception:
+                    pass
+            return result
+
+        try:
+            return _finish(self._run_episode(url, item, active_config, lang, _report))
+        except BaseException:
+            if not finished and active_display is not None:
+                finished = True
+                try:
+                    active_display.clear_line()
+                except Exception:
+                    pass
+            raise
+
+    def _run_episode(
+        self,
+        url: str,
+        item: dict[str, Any] | None,
+        active_config: AppConfig,
+        lang: str,
+        _report: Any,
+    ) -> dict[str, Any]:
         final_path = build_episode_output_path(item, active_config)
         if final_path.exists() and not active_config.overwrite:
             skip_msg = t("pipeline.msg.skipped_exists", lang=lang, filename=final_path.name)

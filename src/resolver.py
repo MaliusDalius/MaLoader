@@ -439,6 +439,24 @@ def select_target_languages(
         return []
 
     ordered_matches = [code for code in config.preferred_languages if code in available]
+    if config.download_all_languages:
+        # Keep preferred order first (so clean dubs win video ties), then add every extra language.
+        candidates = ordered_matches + [
+            code for code in sorted(available) if code not in config.preferred_languages
+        ]
+        if not config.deduplicate_audio_languages:
+            return candidates
+        selected_all: list[str] = []
+        seen_audio_all: set[str] = set()
+        for code in candidates:
+            profile = get_language_profile(code)
+            if profile.audio_iso != "und":
+                if profile.audio_iso in seen_audio_all:
+                    continue
+                seen_audio_all.add(profile.audio_iso)
+            selected_all.append(code)
+        return selected_all or candidates
+
     if not config.merge_languages:
         return [ordered_matches[0]] if ordered_matches else [available[0]]
 

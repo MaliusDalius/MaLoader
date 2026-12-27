@@ -35,7 +35,19 @@ else:
     from settings_manager import SettingsManager
 
 logger = logging.getLogger(__name__)
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def _resolve_static_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            frozen_static = Path(meipass) / "tools" / "ui" / "static"
+            if frozen_static.is_dir():
+                return frozen_static
+    return Path(__file__).resolve().parent / "static"
+
+
+STATIC_DIR = _resolve_static_dir()
 
 
 def _query_opts() -> tuple[str | None, bool]:
@@ -233,6 +245,7 @@ def create_app(
     on_item: Callable[[str, dict[str, Any]], Any] | None = None,
     on_submit: Callable[[list[str], list[dict[str, Any]]], Any] | None = None,
     on_merge: Callable[[dict[str, Any]], Any] | None = None,
+    on_probe: Callable[[dict[str, Any]], Any] | None = None,
     initial_settings: dict[str, Any] | None = None,
     on_settings_change: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
     status_provider: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
@@ -649,6 +662,82 @@ def create_app(
             body["message"] = result.strip()
         return jsonify(body)
 
+    @app.post("/api/probe")
+    def api_probe() -> tuple[Response, int] | Response:
+        lang = _request_lang()
+        payload = _json_dict(
+            "errors.validation.expected_json_object",
+            "Expected a JSON object.",
+        )
+        raw_url = payload.get("url")
+        raw_path = payload.get("path")
+        has_url = isinstance(raw_url, str) and bool(raw_url.strip())
+        has_path = isinstance(raw_path, str) and bool(raw_path.strip())
+        if not has_url and not has_path:
+            raise AppValueError(
+                "errors.probe.invalid_target",
+                "Either 'url' or 'path' must be provided.",
+            )
+        if has_url:
+            parsed = urlparse(str(raw_url).strip())
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                raise AppValueError(
+                    "errors.validation.submit_invalid_url",
+                    f"Invalid URL: {raw_url!r}",
+                    {"url": repr(raw_url)},
+                )
+
+        all_langs = payload.get("all_languages", True)
+        if not isinstance(all_langs, bool):
+            raise AppValueError(
+                "errors.settings.bool_invalid",
+                "Setting 'all_languages' must be a boolean (true/false).",
+                {"field": "all_languages"},
+            )
+
+        job: dict[str, Any] = {
+            "url": str(raw_url).strip() if has_url else "",
+            "path": str(raw_path).strip() if has_path else "",
+            "all_languages": all_langs,
+            "settings": settings.snapshot(),
+            "lang": lang,
+        }
+        if on_probe is None:
+            return jsonify(
+                {
+                    "ok": True,
+                    "dry_run": True,
+                    "target": job["url"] or job["path"],
+                    "variants": [],
+                    "best_video": None,
+                    "errors": [],
+                    "message": t("probe.dry_run_msg", lang=lang),
+                }
+            )
+        try:
+            result = on_probe(job)
+        except AppError:
+            raise
+        except ValueError:
+            raise
+        except Exception:
+            logger.exception("Unexpected error in probe handler")
+            return (
+                jsonify(
+                    {
+                        "ok": False,
+                        "code": "probe_handler_error",
+                        "error_code": "errors.unexpected",
+                        "error_params": {},
+                        "error": t("errors.unexpected", lang=lang),
+                    }
+                ),
+                500,
+            )
+        if isinstance(result, dict):
+            return jsonify(result)
+        return jsonify({"ok": True, "result": result})
+
     return app
 
 
@@ -657,6 +746,7 @@ def run_ui(
     on_item: Callable[[str, dict[str, Any]], Any] | None = None,
     on_submit: Callable[[list[str], list[dict[str, Any]]], Any] | None = None,
     on_merge: Callable[[dict[str, Any]], Any] | None = None,
+    on_probe: Callable[[dict[str, Any]], Any] | None = None,
     initial_settings: dict[str, Any] | None = None,
     on_settings_change: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
     status_provider: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
@@ -665,16 +755,26 @@ def run_ui(
     base_url: str = DEFAULT_BASE_URL,
     open_browser: bool = False,
     blocking: bool = True,
+    quiet_http: bool = True,
 ) -> Flask | threading.Thread:
     app = create_app(
         on_item=on_item,
         on_submit=on_submit,
         on_merge=on_merge,
+        on_probe=on_probe,
         initial_settings=initial_settings,
         on_settings_change=on_settings_change,
         status_provider=status_provider,
         base_url=base_url,
     )
+    if quiet_http:
+        logging.getLogger("werkzeug").setLevel(logging.ERROR)
+        try:
+            import flask.cli as _flask_cli
+
+            _flask_cli.show_server_banner = lambda *args, **kwargs: None  # type: ignore[assignment]
+        except Exception:
+            pass
     url = f"http://{host}:{port}"
     print(f"MaLoader running at {url} (source: {base_url})")
     if open_browser:

@@ -78,6 +78,7 @@ class AppTests(unittest.TestCase):
             "setting-organize-folders",
             "setting-overwrite",
             "setting-keep-temp-files",
+            "setting-download-all-languages",
             "setting-merge-languages",
             "setting-deduplicate-audio",
             "settings-languages-list",
@@ -134,7 +135,7 @@ class AppTests(unittest.TestCase):
         self.assertEqual(AniworldClient.__name__, "AniworldClient")
         self.assertEqual(QueueManager.__name__, "QueueManager")
         self.assertEqual(SettingsManager.__name__, "SettingsManager")
-        self.assertEqual(len(DEFAULT_SETTINGS), 13)
+        self.assertEqual(len(DEFAULT_SETTINGS), 14)
         self.assertEqual(DEFAULT_BASE_URL, "https://aniworld.to")
         default_health = create_app(client=self.mock_client).test_client().get("/api/health")
         self.assertEqual(default_health.status_code, 200)
@@ -584,6 +585,50 @@ class AppTests(unittest.TestCase):
         self.assertEqual(prog_res.status_code, 200)
         bad_prog = self.client.post("/api/queue/progress", json={"url": url, "progress": "fifty"})
         self.assertEqual(bad_prog.status_code, 400)
+
+    def test_probe_endpoint_callbacks_dry_run_and_validation(self) -> None:
+        dry_client = create_app(client=self.mock_client).test_client()
+        dry_res = dry_client.post(
+            "/api/probe",
+            json={"url": "https://aniworld.to/anime/naruto/staffel-1/episode-1"},
+        )
+        self.assertEqual(dry_res.status_code, 200)
+        dry_body = dry_res.get_json()
+        self.assertTrue(dry_body["ok"])
+        self.assertTrue(dry_body["dry_run"])
+
+        seen_jobs: list[dict] = []
+
+        def fake_probe(job: dict) -> dict:
+            seen_jobs.append(job)
+            return {
+                "ok": True,
+                "target": job["url"] or job["path"],
+                "variants": [{"label": "GerDub", "video": {"summary": "1080p H264"}, "audio": []}],
+                "best_video": {"summary": "1080p H264"},
+                "errors": [],
+            }
+
+        custom_client = create_app(client=self.mock_client, on_probe=fake_probe).test_client()
+        res = custom_client.post(
+            "/api/probe",
+            json={"url": "https://aniworld.to/anime/naruto/staffel-1/episode-1", "all_languages": True},
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.get_json()["best_video"]["summary"], "1080p H264")
+        self.assertEqual(len(seen_jobs), 1)
+        self.assertTrue(seen_jobs[0]["all_languages"])
+
+        # Validation errors -> 400
+        self.assertEqual(custom_client.post("/api/probe", json={}).status_code, 400)
+        self.assertEqual(custom_client.post("/api/probe", json={"url": "javascript:alert(1)"}).status_code, 400)
+        self.assertEqual(
+            custom_client.post(
+                "/api/probe",
+                json={"url": "https://aniworld.to/anime/naruto/staffel-1/episode-1", "all_languages": "yes"},
+            ).status_code,
+            400,
+        )
 
 
 if __name__ == "__main__":

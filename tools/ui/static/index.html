@@ -205,6 +205,7 @@
                         <th class="col-num">#</th>
                         <th data-i18n="series.col_title">Title</th>
                         <th class="col-langs" data-i18n="series.col_languages">Languages</th>
+                        <th class="col-quality" data-i18n="series.col_quality">Quality</th>
                       </tr>
                     </thead>
                     <tbody id="episodes-tbody"></tbody>
@@ -516,6 +517,17 @@
                 </div>
 
                 <div class="switch-list switch-list-top">
+                  <label class="switch-row" for="setting-download-all-languages">
+                    <span class="switch-text">
+                      <strong data-i18n="settings.all_langs_title">Download all available languages</strong>
+                      <small data-i18n="settings.all_langs_desc">Automatically fetches and merges every available dub/sub of each episode.</small>
+                    </span>
+                    <span class="switch">
+                      <input id="setting-download-all-languages" type="checkbox">
+                      <span class="switch-slider"></span>
+                    </span>
+                  </label>
+
                   <label class="switch-row" for="setting-merge-languages">
                     <span class="switch-text">
                       <strong data-i18n="settings.merge_langs_title">Merge multiple languages</strong>

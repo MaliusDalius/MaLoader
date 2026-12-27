@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maloader"
+version = "0.2.0"
+description = "Local web UI, interactive TUI, and CLI to download and losslessly merge multi-audio anime episodes."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = [
+    "flask>=3.0",
+    "requests>=2.31",
+    "yt-dlp>=2024.1",
+]
+
+[project.scripts]
+maloader = "src.main:main"
+
+[project.urls]
+Homepage = "https://github.com/MaliusDalius/MaLoader"
+Repository = "https://github.com/MaliusDalius/MaLoader"
+Issues = "https://github.com/MaliusDalius/MaLoader/issues"
+
+[tool.setuptools]
+py-modules = ["i18n"]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*", "tools*", "locales*"]
+exclude = ["*.tests*", "tests*", "*.examples*"]
+
+[tool.setuptools.package-data]
+"tools.ui" = ["static/*"]
+"locales" = ["*.json"]

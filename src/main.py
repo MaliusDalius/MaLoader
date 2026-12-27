@@ -12,10 +12,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from i18n import t
+from i18n import SUPPORTED_LANGS, t
+from src import __version__
 from src.config import AppConfig, build_episode_output_path
 from src.downloader import detect_downloader_status, download_stream
 from src.pipeline import EpisodePipeline
+from src.terminal_ui import TerminalStatusDisplay
 from tools.extractor import find_browser
 from tools.merger.mkv_merger import check_environment
 from tools.ui import create_app, run_ui
@@ -214,9 +216,12 @@ def create_ui_app(
     config: AppConfig | None = None,
     *,
     pipeline: EpisodePipeline | None = None,
+    terminal_display: TerminalStatusDisplay | None = None,
 ) -> Flask:
     """Create the Flask UI app fully wired to EpisodePipeline, settings, and status."""
-    active_pipeline = pipeline or EpisodePipeline(config)
+    active_pipeline = pipeline or EpisodePipeline(config, terminal_display=terminal_display)
+    if pipeline is not None and terminal_display is not None:
+        active_pipeline.set_terminal_display(terminal_display)
     initial_cfg = active_pipeline.config
 
     def _on_settings_change(updated: dict[str, Any]) -> None:
@@ -228,6 +233,7 @@ def create_ui_app(
     return create_app(
         on_item=active_pipeline.process_episode,
         on_merge=active_pipeline.merge_job,
+        on_probe=active_pipeline.probe_episode,
         initial_settings=initial_cfg.to_ui_settings(),
         on_settings_change=_on_settings_change,
         status_provider=_status_provider,
@@ -333,123 +339,261 @@ def process_episode(url: str, item: dict[str, Any]) -> dict[str, Any]:
     return EpisodePipeline().process_episode(url, item)
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Create the CLI argument parser for MaLoader."""
+def _add_common_options(
+    parser: argparse.ArgumentParser,
+    *,
+    suppress_defaults: bool = False,
+    include_lang: bool = True,
+    include_output_dir: bool = True,
+) -> None:
     defaults = AppConfig()
-    parser = argparse.ArgumentParser(
-        prog="maloader",
-        description="Start the MaLoader UI with integrated resolver, extractor, downloader, and MKV merger.",
+    sup = argparse.SUPPRESS
+
+    parser.add_argument(
+        "--host",
+        default=sup if suppress_defaults else defaults.host,
+        help=f"Bind host (default: {defaults.host})",
     )
-    parser.add_argument("--host", default=defaults.host, help=f"Bind host (default: {defaults.host})")
-    parser.add_argument("--port", type=int, default=defaults.port, help=f"Port (default: {defaults.port})")
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=sup if suppress_defaults else defaults.port,
+        help=f"Port (default: {defaults.port})",
+    )
     parser.add_argument(
         "--base-url",
-        default=defaults.base_url,
-        help=f"Default base URL for the UI (default: {defaults.base_url})",
+        default=sup if suppress_defaults else defaults.base_url,
+        help=f"Default base URL for catalog/UI (default: {defaults.base_url})",
     )
     parser.add_argument(
         "--no-browser",
         action="store_true",
+        default=sup if suppress_defaults else False,
         help="Do not automatically open the browser on startup.",
     )
-    parser.add_argument(
-        "-o",
-        "--output-dir",
-        type=Path,
-        default=defaults.download_dir,
-        help=f"Output directory for finished MKV files (default: {defaults.download_dir})",
-    )
+    if include_output_dir:
+        parser.add_argument(
+            "-o",
+            "--output-dir",
+            type=Path,
+            default=sup if suppress_defaults else defaults.download_dir,
+            help=f"Output directory for finished MKV files (default: {defaults.download_dir})",
+        )
+    else:
+        parser.add_argument(
+            "--output-dir",
+            type=Path,
+            default=sup if suppress_defaults else defaults.download_dir,
+            help=f"Temp/working base directory (default: {defaults.download_dir})",
+        )
     parser.add_argument(
         "--languages",
-        default=",".join(defaults.preferred_languages),
+        default=sup if suppress_defaults else ",".join(defaults.preferred_languages),
         help="Comma-separated language priority (e.g. ger-dub,eng-dub,ger-sub).",
+    )
+    parser.add_argument(
+        "--all-languages",
+        action="store_true",
+        default=sup if suppress_defaults else False,
+        help="Automatically download and merge all available dub/sub languages.",
+    )
+    parser.add_argument(
+        "--no-dedupe-audio",
+        action="store_true",
+        default=sup if suppress_defaults else False,
+        help="Keep redundant language variants even if they share the same audio language.",
     )
     parser.add_argument(
         "--single-language",
         action="store_true",
+        default=sup if suppress_defaults else False,
         help="Download only the first matching language (disable multi-audio merge).",
     )
     parser.add_argument(
         "--downloader",
         choices=("auto", "yt-dlp", "ffmpeg"),
-        default=defaults.downloader_backend,
+        default=sup if suppress_defaults else defaults.downloader_backend,
         help="Download backend (default: auto).",
     )
     parser.add_argument(
         "--merger-backend",
         choices=("auto", "mkvmerge", "ffmpeg"),
-        default=defaults.merger_backend,
+        default=sup if suppress_defaults else defaults.merger_backend,
         help="MKV merger backend (default: auto).",
     )
     parser.add_argument(
         "--timeout",
         type=float,
-        default=defaults.extractor_timeout,
+        default=sup if suppress_defaults else defaults.extractor_timeout,
         help=f"Stream extractor timeout per hoster in seconds (default: {defaults.extractor_timeout}).",
     )
     parser.add_argument(
         "--headed",
         action="store_true",
+        default=sup if suppress_defaults else False,
         help="Launch the extractor browser visibly instead of headless.",
     )
     parser.add_argument(
         "--keep-temp",
         action="store_true",
+        default=sup if suppress_defaults else False,
         help="Keep temporary single-language files after merging.",
     )
     parser.add_argument(
         "--no-overwrite",
         action="store_true",
+        default=sup if suppress_defaults else False,
         help="Skip already existing output MKV files.",
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        default=sup if suppress_defaults else False,
+        help="Show verbose HTTP (Werkzeug) and yt-dlp output.",
+    )
+    parser.add_argument(
+        "--quiet",
+        action="store_true",
+        default=sup if suppress_defaults else False,
+        help="Suppress the live terminal progress bar.",
+    )
+    if include_lang:
+        parser.add_argument(
+            "--lang",
+            choices=SUPPORTED_LANGS,
+            default=sup if suppress_defaults else "en",
+            help="Message language for CLI/TUI output (default: en).",
+        )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Create the CLI argument parser for MaLoader (Web UI, TUI, and CLI subcommands)."""
+    parser = argparse.ArgumentParser(
+        prog="maloader",
+        description="MaLoader: Web UI, interactive TUI, and CLI for downloading and merging anime episodes.",
+    )
+    _add_common_options(parser, suppress_defaults=False)
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"maloader {__version__}",
     )
     parser.add_argument(
         "--check",
         action="store_true",
         help="Run only the system check (browser, downloader, MKV merger) and exit.",
     )
+    parser.add_argument(
+        "--tui",
+        action="store_true",
+        help="Launch the interactive terminal UI (TUI) instead of the Web UI.",
+    )
+
+    subparsers = parser.add_subparsers(dest="command")
+
+    p_web = subparsers.add_parser("web", help="Start the local Web UI (default).")
+    _add_common_options(p_web, suppress_defaults=True)
+
+    p_tui = subparsers.add_parser("tui", help="Start the interactive terminal UI (TUI).")
+    _add_common_options(p_tui, suppress_defaults=True)
+
+    p_check = subparsers.add_parser("check", help="Run the system check and exit.")
+    _add_common_options(p_check, suppress_defaults=True)
+
+    p_search = subparsers.add_parser("search", help="Search the catalog from the terminal.")
+    p_search.add_argument("query", help="Anime title search query.")
+    p_search.add_argument("--json", action="store_true", help="Print results as JSON.")
+    _add_common_options(p_search, suppress_defaults=True)
+
+    p_info = subparsers.add_parser("info", help="Show series metadata, seasons, and episodes.")
+    p_info.add_argument("target", help="Anime slug or series URL.")
+    p_info.add_argument("-s", "--season", help="Specific season number or 'filme'.")
+    p_info.add_argument("--json", action="store_true", help="Print output as JSON.")
+    _add_common_options(p_info, suppress_defaults=True)
+
+    p_dl = subparsers.add_parser("download", help="Download episode URL(s), series URL(s), or slug(s).")
+    p_dl.add_argument("targets", nargs="+", help="One or more episode URLs, series URLs, or anime slugs.")
+    p_dl.add_argument("-s", "--season", help="Season number(s), comma-separated, 'filme', or 'all'.")
+    p_dl.add_argument("-e", "--episodes", help="Episode selection (e.g. '1,3-5', '5-', '-3', 'all').")
+    p_dl.add_argument("--all-seasons", action="store_true", help="Download all available seasons and movies.")
+    _add_common_options(p_dl, suppress_defaults=True)
+
+    p_probe = subparsers.add_parser("probe", help="Inspect real video/audio quality via ffprobe.")
+    p_probe.add_argument("target", help="Episode URL, anime slug/URL, or local media file path.")
+    p_probe.add_argument("-s", "--season", help="Season number or 'filme' (when target is a series).")
+    p_probe.add_argument("-e", "--episodes", help="Episode selection (defaults to '1' for a series).")
+    p_probe.add_argument("--preferred-only", action="store_true", help="Probe only preferred languages.")
+    p_probe.add_argument("--json", action="store_true", help="Print quality report as JSON.")
+    _add_common_options(p_probe, suppress_defaults=True)
+
+    p_merge = subparsers.add_parser("merge", help="Merge video, audio, or subtitle files into an MKV.")
+    p_merge.add_argument("inputs", nargs="+", help="Input media file paths.")
+    p_merge.add_argument("-o", "--output", required=True, dest="output", help="Output MKV file path.")
+    p_merge.add_argument("-l", "--lang", action="append", dest="lang", help="Track language code (repeatable).")
+    p_merge.add_argument("-t", "--title", action="append", dest="title", help="Track title (repeatable).")
+    p_merge.add_argument(
+        "--default-index",
+        type=int,
+        default=1,
+        help="1-based index of the default input track (default: 1).",
+    )
+    p_merge.add_argument(
+        "--backend",
+        choices=("auto", "mkvmerge", "ffmpeg"),
+        help="Override merger backend for this job.",
+    )
+    p_merge.add_argument(
+        "--delete-sources",
+        action="store_true",
+        help="Delete source files after a successful merge.",
+    )
+    p_merge.add_argument(
+        "--ui-lang",
+        choices=SUPPORTED_LANGS,
+        default=argparse.SUPPRESS,
+        help="Message language for CLI output.",
+    )
+    _add_common_options(p_merge, suppress_defaults=True, include_lang=False, include_output_dir=False)
+
     return parser
 
 
 def config_from_args(args: argparse.Namespace) -> AppConfig:
     """Build an AppConfig from parsed CLI arguments."""
+    defaults = AppConfig()
+    raw_langs = getattr(args, "languages", ",".join(defaults.preferred_languages))
     languages = tuple(
-        part.strip().lower() for part in str(args.languages).split(",") if part.strip()
+        part.strip().lower() for part in str(raw_langs).split(",") if part.strip()
     )
     if not languages:
-        languages = AppConfig().preferred_languages
+        languages = defaults.preferred_languages
 
-    output_dir = Path(args.output_dir)
+    output_dir = Path(getattr(args, "output_dir", defaults.download_dir))
+    download_all = bool(getattr(args, "all_languages", False))
+    single_lang = bool(getattr(args, "single_language", False))
     return AppConfig(
         download_dir=output_dir,
         temp_dir=output_dir / ".tmp",
-        host=args.host,
-        port=args.port,
-        base_url=args.base_url,
-        open_browser=not args.no_browser,
+        host=getattr(args, "host", defaults.host),
+        port=int(getattr(args, "port", defaults.port)),
+        base_url=getattr(args, "base_url", defaults.base_url),
+        open_browser=not bool(getattr(args, "no_browser", False)),
         preferred_languages=languages,
-        merge_languages=not args.single_language,
-        extractor_timeout=args.timeout,
-        extractor_headless=not args.headed,
-        downloader_backend=args.downloader,
-        merger_backend=args.merger_backend,
-        overwrite=not args.no_overwrite,
-        keep_temp_files=args.keep_temp,
+        download_all_languages=download_all,
+        merge_languages=download_all or not single_lang,
+        deduplicate_audio_languages=not bool(getattr(args, "no_dedupe_audio", False)),
+        extractor_timeout=float(getattr(args, "timeout", defaults.extractor_timeout)),
+        extractor_headless=not bool(getattr(args, "headed", False)),
+        downloader_backend=getattr(args, "downloader", defaults.downloader_backend),
+        merger_backend=getattr(args, "merger_backend", defaults.merger_backend),
+        overwrite=not bool(getattr(args, "no_overwrite", False)),
+        keep_temp_files=bool(getattr(args, "keep_temp", False)),
+        verbose=bool(getattr(args, "verbose", False)),
     )
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    config = config_from_args(args)
-
-    preflight = check_preflight(config)
-    print(preflight["report"])
-
-    if args.check:
-        return 0 if preflight["ready"] else 1
-
-    pipeline = EpisodePipeline(config)
-
+def _start_web_ui(config: AppConfig, pipeline: EpisodePipeline) -> int:
     def _on_settings_change(updated: dict[str, Any]) -> None:
         pipeline.update_from_ui_settings(updated)
 
@@ -459,15 +603,74 @@ def main(argv: list[str] | None = None) -> int:
     run_ui(
         on_item=pipeline.process_episode,
         on_merge=pipeline.merge_job,
-        initial_settings=config.to_ui_settings(),
+        on_probe=pipeline.probe_episode,
+        initial_settings=pipeline.config.to_ui_settings(),
         on_settings_change=_on_settings_change,
         status_provider=_status_provider,
         host=config.host,
         port=config.port,
         base_url=config.base_url,
         open_browser=config.open_browser,
+        quiet_http=not config.verbose,
     )
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    config = config_from_args(args)
+    command = getattr(args, "command", None)
+
+    if getattr(args, "check", False) or command == "check":
+        preflight = check_preflight(config)
+        print(preflight["report"])
+        return 0 if preflight["ready"] else 1
+
+    if command == "search":
+        from src.cli import cmd_search
+
+        return cmd_search(args, config)
+
+    if command == "info":
+        from src.cli import cmd_info
+
+        return cmd_info(args, config)
+
+    if command == "download":
+        from src.cli import cmd_download
+
+        return cmd_download(args, config)
+
+    if command == "probe":
+        from src.cli import cmd_probe
+
+        return cmd_probe(args, config)
+
+    if command == "merge":
+        from src.cli import cmd_merge
+
+        return cmd_merge(args, config)
+
+    if getattr(args, "tui", False) or command == "tui":
+        from src.tui import run_tui
+
+        display = TerminalStatusDisplay(enabled=not bool(getattr(args, "quiet", False)))
+        pipeline = EpisodePipeline(config, terminal_display=display)
+        return run_tui(
+            config,
+            pipeline=pipeline,
+            display=display,
+            lang=str(getattr(args, "lang", "en")),
+            web_launcher=lambda active_pipe: _start_web_ui(active_pipe.config, active_pipe),
+        )
+
+    # Default / 'web' mode
+    preflight = check_preflight(config)
+    print(preflight["report"])
+    display = TerminalStatusDisplay(enabled=not bool(getattr(args, "quiet", False)))
+    pipeline = EpisodePipeline(config, terminal_display=display)
+    return _start_web_ui(config, pipeline)
 
 
 if __name__ == "__main__":

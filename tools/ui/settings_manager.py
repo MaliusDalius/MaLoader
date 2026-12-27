@@ -32,6 +32,7 @@ VALID_MERGER_BACKENDS = ("auto", "mkvmerge", "ffmpeg")
 _HOSTER_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _BOOL_FIELDS = (
     "organize_folders",
+    "download_all_languages",
     "merge_languages",
     "deduplicate_audio_languages",
     "extractor_headless",
@@ -43,6 +44,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "download_dir": "downloads",
     "organize_folders": True,
     "preferred_languages": ["ger-dub", "eng-dub", "ger-sub", "eng-sub", "jap-dub"],
+    "download_all_languages": False,
     "merge_languages": True,
     "deduplicate_audio_languages": True,
     "preferred_hosters": [

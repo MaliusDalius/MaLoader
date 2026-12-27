@@ -34,6 +34,8 @@ const state = {
   currentSeries: null,
   activeSeasonKey: null,
   seasonCache: new Map(),
+  qualityCache: new Map(),
+  qualityLoading: new Set(),
   langFilter: "all",
   episodeFilterText: "",
   scanningAll: false,
@@ -103,6 +105,7 @@ const els = {
   settingOrganizeFolders: document.getElementById("setting-organize-folders"),
   settingOverwrite: document.getElementById("setting-overwrite"),
   settingKeepTempFiles: document.getElementById("setting-keep-temp-files"),
+  settingDownloadAllLanguages: document.getElementById("setting-download-all-languages"),
   settingMergeLanguages: document.getElementById("setting-merge-languages"),
   settingDeduplicateAudio: document.getElementById("setting-deduplicate-audio"),
   settingsLanguagesList: document.getElementById("settings-languages-list"),
@@ -694,6 +697,7 @@ function applySettings(data) {
   els.settingOrganizeFolders.checked = Boolean(s.organize_folders);
   els.settingOverwrite.checked = Boolean(s.overwrite);
   els.settingKeepTempFiles.checked = Boolean(s.keep_temp_files);
+  els.settingDownloadAllLanguages.checked = Boolean(s.download_all_languages);
   els.settingMergeLanguages.checked = Boolean(s.merge_languages);
   els.settingDeduplicateAudio.checked = Boolean(s.deduplicate_audio_languages);
   els.settingDownloaderBackend.value = s.downloader_backend || "auto";
@@ -732,6 +736,7 @@ function readSettingsPayload() {
     download_dir: els.settingDownloadDir.value.trim(),
     organize_folders: els.settingOrganizeFolders.checked,
     preferred_languages: state.settingsFormLanguages.filter((x) => x.enabled).map((x) => x.code),
+    download_all_languages: els.settingDownloadAllLanguages.checked,
     merge_languages: els.settingMergeLanguages.checked,
     deduplicate_audio_languages: els.settingDeduplicateAudio.checked,
     preferred_hosters: [...state.settingsFormHosters],
@@ -1401,6 +1406,68 @@ async function loadSeason(key, refresh = false) {
   }
 }
 
+function renderQualityCell(epUrl) {
+  const cell = el("td", { class: "col-quality" });
+  const wrap = el("div", { class: "ep-quality-cell" });
+  if (state.qualityLoading.has(epUrl)) {
+    wrap.append(el("span", { class: "muted small", text: t("series.checking_quality") }));
+    cell.append(wrap);
+    return cell;
+  }
+
+  const cached = state.qualityCache.get(epUrl);
+  if (cached) {
+    if (cached.error) {
+      wrap.append(el("span", { class: "quality-pill is-error", text: cached.error }));
+    } else if (cached.dry_run) {
+      wrap.append(el("span", { class: "muted small", text: cached.message || t("series.quality_unavailable") }));
+    } else {
+      const variants = cached.variants || [];
+      if (!variants.length) {
+        wrap.append(el("span", { class: "muted small", text: t("series.quality_unavailable") }));
+      } else {
+        variants.forEach((v) => {
+          if (v.error) {
+            wrap.append(el("span", { class: "quality-pill is-error", text: `${v.label}: ${v.error}` }));
+            return;
+          }
+          const vText = v.video ? v.video.summary : t("series.quality_unavailable");
+          const aText = v.audio && v.audio.length ? v.audio[0].summary : "";
+          const full = aText ? `${v.label}: ${vText} · ${aText}` : `${v.label}: ${vText}`;
+          wrap.append(el("span", { class: "quality-pill", text: full, title: v.hoster || "" }));
+        });
+      }
+    }
+  } else {
+    const btn = el("button", {
+      type: "button",
+      class: "btn btn-ghost btn-xs quality-check-btn",
+      text: t("series.check_quality"),
+      onclick: async () => {
+        state.qualityLoading.add(epUrl);
+        const curSeason = state.currentSeries && state.activeSeasonKey && state.seasonCache.get(seasonCacheKey(state.currentSeries.slug, state.activeSeasonKey));
+        if (curSeason) renderEpisodes(curSeason);
+        try {
+          const data = await api("/api/probe", {
+            method: "POST",
+            body: { url: epUrl, all_languages: true },
+          });
+          state.qualityCache.set(epUrl, data);
+        } catch (err) {
+          state.qualityCache.set(epUrl, { error: err.message });
+        } finally {
+          state.qualityLoading.delete(epUrl);
+          const refreshed = state.currentSeries && state.activeSeasonKey && state.seasonCache.get(seasonCacheKey(state.currentSeries.slug, state.activeSeasonKey));
+          if (refreshed) renderEpisodes(refreshed);
+        }
+      },
+    });
+    wrap.append(btn);
+  }
+  cell.append(wrap);
+  return cell;
+}
+
 function renderEpisodes(data) {
   els.episodesLoading.classList.add("hidden");
   const langs = new Map();
@@ -1451,6 +1518,7 @@ function renderEpisodes(data) {
       el("td", {}, el("div", { class: "ep-langs-cell" },
         ep.languages && ep.languages.length ? ep.languages.map((l) => langBadge(l)) : el("span", { class: "matrix-item-count", text: t("series.no_lang_info") }),
       )),
+      renderQualityCell(ep.url),
     ));
   });
   syncCheckboxes();
@@ -1560,7 +1628,7 @@ function wireEvents() {
 
   [
     els.baseUrlInput, els.settingDownloadDir, els.settingOrganizeFolders, els.settingOverwrite,
-    els.settingKeepTempFiles, els.settingMergeLanguages, els.settingDeduplicateAudio,
+    els.settingKeepTempFiles, els.settingDownloadAllLanguages, els.settingMergeLanguages, els.settingDeduplicateAudio,
     els.settingDownloaderBackend, els.settingMergerBackend, els.settingConcurrentFragments,
     els.settingExtractorTimeout, els.settingExtractorHeadless,
   ].forEach((c) => c.addEventListener(c.tagName === "SELECT" || c.type === "checkbox" ? "change" : "input", () => {
